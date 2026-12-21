@@ -29,16 +29,23 @@ class OverlayFrameView(context: Context) : android.view.View(context) {
         postInvalidate()
     }
 
+    private val loc = IntArray(2)
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        // 枠の座標は「画面全体」の座標。重ね表示の窓が画面の左上からずれていても（切り欠き・ステータスバーなど）
+        // 同じ場所に描けるよう、窓の位置の分だけずらす。
+        getLocationOnScreen(loc)
+        val offX = loc[0].toFloat()
+        val offY = loc[1].toFloat()
         val pad = 4
         for (item in items) {
             paint.color = item.color
             canvas.drawRect(
-                (item.rect.left - pad).toFloat(),
-                (item.rect.top - pad).toFloat(),
-                (item.rect.right + pad).toFloat(),
-                (item.rect.bottom + pad).toFloat(),
+                item.rect.left - pad - offX,
+                item.rect.top - pad - offY,
+                item.rect.right + pad - offX,
+                item.rect.bottom + pad - offY,
                 paint,
             )
         }

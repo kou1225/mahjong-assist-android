@@ -67,12 +67,12 @@ class TileRegisterActivity : AppCompatActivity() {
         spinnerItem = findViewById(R.id.spinnerRegItem)
         tvItemInfo = findViewById(R.id.tvRegItemInfo)
 
-        captured = AssistForegroundService.instance?.captureOneFrame()
-            ?: AssistForegroundService.instance?.getLastCapturedBitmap()
+        // 開いた瞬間の画面はこのアプリ自身なので、その前に見えていたゲーム画面を使う
+        captured = AssistForegroundService.instance?.getLastGameFrame()
         if (captured != null) {
             ivScreen.setImageBitmap(captured)
         } else {
-            Toast.makeText(this, "画面取り込みを開始してから開くと牌を切り抜けます。", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "「画面取り込みを開始」して麻雀ゲームの画面を一度表示してから開くと、牌を切り抜けます。", Toast.LENGTH_LONG).show()
         }
 
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, items.map { it.second })
@@ -182,6 +182,16 @@ class TileRegisterActivity : AppCompatActivity() {
             }
             Toast.makeText(this@TileRegisterActivity, msg, Toast.LENGTH_LONG).show()
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppVisibility.onResumed()
+    }
+
+    override fun onPause() {
+        AppVisibility.onPaused()
+        super.onPause()
     }
 
     private fun updateBox(x1: Float, y1: Float, x2: Float, y2: Float) {

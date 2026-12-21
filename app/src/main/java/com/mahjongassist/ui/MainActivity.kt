@@ -92,11 +92,34 @@ class MainActivity : AppCompatActivity() {
         setupGameSpinner()
         setupTargetYakuSpinner()
         setupButtons()
+        syncControlsFromState()
         observeServiceState()
+    }
+
+    /** 画面を開き直したときも、今の設定（読み取り方・狙う役など）を画面に正しく出す。 */
+    private fun syncControlsFromState() {
+        val st = AssistForegroundService.uiState.value
+        spinnerTargetYaku.setSelection(TargetYaku.entries.indexOf(st.targetYaku).coerceAtLeast(0))
+        cbCallAssist.isChecked = st.callAssistEnabled
+        rgMode.check(
+            when (st.readingMode) {
+                ReadingMode.AI -> R.id.rbAi
+                ReadingMode.TEMPLATE -> R.id.rbTemplate
+                ReadingMode.HYBRID -> R.id.rbHybrid
+            }
+        )
+        cbAutoScan.isChecked = st.autoScanEnabled
+        cbAutoRegister.isChecked = st.autoRegisterEnabled
+    }
+
+    override fun onPause() {
+        AppVisibility.onPaused()
+        super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        AppVisibility.onResumed()
         updatePermissionText(AssistForegroundService.uiState.value.isCapturing)
         AssistForegroundService.instance?.updateStatusInfo()
     }
@@ -153,6 +176,7 @@ class MainActivity : AppCompatActivity() {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 val yaku = TargetYaku.entries.getOrNull(pos) ?: TargetYaku.AUTO
                 AssistForegroundService.instance?.setTargetYaku(yaku)
+                    ?: AssistForegroundService.updateSettings { it.copy(targetYaku = yaku) }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
@@ -195,6 +219,7 @@ class MainActivity : AppCompatActivity() {
 
         cbCallAssist.setOnCheckedChangeListener { _, checked ->
             AssistForegroundService.instance?.setCallAssistEnabled(checked)
+                ?: AssistForegroundService.updateSettings { it.copy(callAssistEnabled = checked) }
         }
 
         rgMode.setOnCheckedChangeListener { _, checkedId ->
@@ -204,14 +229,17 @@ class MainActivity : AppCompatActivity() {
                 else -> ReadingMode.HYBRID
             }
             AssistForegroundService.instance?.setReadingMode(mode)
+                ?: AssistForegroundService.updateSettings { it.copy(readingMode = mode) }
         }
 
         cbAutoScan.setOnCheckedChangeListener { _, checked ->
             AssistForegroundService.instance?.setAutoScanEnabled(checked)
+                ?: AssistForegroundService.updateSettings { it.copy(autoScanEnabled = checked) }
         }
 
         cbAutoRegister.setOnCheckedChangeListener { _, checked ->
             AssistForegroundService.instance?.setAutoRegisterEnabled(checked)
+                ?: AssistForegroundService.updateSettings { it.copy(autoRegisterEnabled = checked) }
         }
 
         findViewById<Button>(R.id.btnScanNow).setOnClickListener {

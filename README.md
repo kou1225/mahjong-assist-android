@@ -1,4 +1,4 @@
-# 麻雀アシスト Android版（オフライン練習用・v10移植版）
+# 麻雀アシスト Android版（オフライン練習用・v11）
 
 Windows PC版 **v10**（`mahjong-assist-pc-v10-source.zip`）の機能を、そのまま **Android（Kotlin）** 向けに移植したソースコード一式です。
 
@@ -7,6 +7,16 @@ Windows PC版 **v10**（`mahjong-assist-pc-v10-source.zip`）の機能を、そ�
 > **通信なし**：`AndroidManifest.xml` に **`INTERNET` 権限を一切宣言していません**。すべて端末の中だけで動きます。
 >
 > **ライセンス**：同梱 AI モデル（`mahjong-yolon-best.onnx`）が Ultralytics YOLOv11n 由来のため、**アプリ全体が GNU AGPL-3.0** です。
+
+## v11 で直したこと（v10 移植版から）
+- **登録画像の照合が終わらない問題**：1か所調べるたびに画面全体を白黒に変換し直していたのをやめ、縮めた画像で粗く探してから元の大きさで詰める方式にしました（「登録した画像で読む」とハイブリッドが実用的な速さになります）
+- **アプリ自身の画面を読んでしまう問題**：このアプリの画面が出ている間は自動読み込みを止め、「読み取って計算」「読み取り範囲を設定」「牌の画像を登録する」は、直前に見えていたゲーム画面を使うようにしました
+- **画面を回したときにずれる問題**：縦横が変わったら取り込みの大きさを合わせ直します（Android 14 以降のルールに合わせた方法）
+- **枠の位置のずれ**：カメラ穴（切り欠き）やステータスバーがあっても、枠が牌の上に重なるようにしました
+- **取り込み開始前に変えた設定が消える問題**：開始前に選んだ「読み取り方」「狙う役」なども覚えておくようにしました
+- **Android 15 で上の文字やボタンがかくれる問題**を直しました
+- **AIの読み取り**：範囲指定時などは PC版 v10 と同じく画面を640px の窓に分けて読むようにしました（牌を小さくしすぎない）
+- **前回の取り込みの停止通知**が、新しく始めた取り込みを止めてしまうことがあったのを直しました
 
 ## v10 から移植した機能
 - **3つの読み取り方**：ハイブリッド（AI＋登録画像・初期値）／AIで読む（登録なし）／登録した画像で読む
@@ -27,7 +37,7 @@ mahjong-assist-android/
 ├── THIRD_PARTY_LICENSES.md         # 利用ライブラリ・モデル表記
 ├── HANDOFF_FOR_AI.md               # 次のAI向け引き継ぎ・ビルド手順
 ├── README.md                       # この説明書
-├── VERSION                         # 10
+├── VERSION                         # 11
 ├── build.gradle.kts / settings.gradle.kts / gradle.properties
 ├── gradle/wrapper/gradle-wrapper.properties
 ├── .github/workflows/build-apk.yml # GitHub Actions で APK ビルドする設定
@@ -52,5 +62,11 @@ mahjong-assist-android/
 ```
 
 ## ビルド方法（APKにしたい場合）
-このPCには Java / Android SDK が入っていないため、**APK作成と実機確認はまだ行っていません**。
-- Android Studio でこのフォルダを開くか、GitHub に上げて Actions（`.github/workflows/build-apk.yml`）を動かすか、別のAIに `HANDOFF_FOR_AI.md` と一緒に渡してビルドしてください。
+- GitHub に push すると Actions（`.github/workflows/build-apk.yml`）がテストとビルドをして、APK を「Artifacts」に置きます。
+- `v11` のようなタグを付けて push すると、APK を Releases に出します。
+- 手元でビルドする場合（JDK 17 と Android SDK が必要）：`./gradlew testDebugUnitTest assembleDebug`
+
+## AIモデルとデータの出所
+- AIモデル `mahjong-yolon-best.onnx` は [nikmomo/Mahjong-YOLO](https://github.com/nikmomo/Mahjong-YOLO) のもの（Ultralytics YOLOv11n 由来、AGPL-3.0）です。
+- 学習データは Kaggle の `shinz114514/mahjong-hand-photos-taken-with-mobile-camera`（MIT）です。
+- 詳しくは `THIRD_PARTY_LICENSES.md` を見てください。ゲームの画像はこのリポジトリに入れていません。

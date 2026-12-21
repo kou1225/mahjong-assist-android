@@ -8,6 +8,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
 import android.media.projection.MediaProjection
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
@@ -35,19 +36,34 @@ class ScreenCaptureManager(private val context: Context) {
 
     fun getLastBitmap(): Bitmap? = lastCapturedBitmap
 
+    /** 今の画面の実際の大きさ（回転も反映）。 */
+    private fun currentScreenSize(): Pair<Int, Int> {
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val b = wm.maximumWindowMetrics.bounds
+            b.width() to b.height()
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+            dm.widthPixels to dm.heightPixels
+        }
+    }
+
+    @Synchronized
     fun start(projection: MediaProjection, onStop: () -> Unit) {
         stop()
-        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val dm = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.getRealMetrics(dm)
-        width = dm.widthPixels.coerceAtLeast(1)
-        height = dm.heightPixels.coerceAtLeast(1)
-        densityDpi = dm.densityDpi
+        val (sw, sh) = currentScreenSize()
+        width = sw.coerceAtLeast(1)
+        height = sh.coerceAtLeast(1)
+        densityDpi = context.resources.displayMetrics.densityDpi
 
         mediaProjection = projection
+        // Android 14 以降は createVirtualDisplay の前に登録が必要
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
+                // 前回の取り込みの停止通知が、新しい取り込みを止めてしまわないようにする
+                if (mediaProjection !== projection) return
                 stop()
                 onStop()
             }
@@ -67,9 +83,36 @@ class ScreenCaptureManager(private val context: Context) {
         )
     }
 
+    /**
+     * 画面が回転して縦横が変わったら、取り込みの大きさを合わせ直す。
+     * Android 14 以降は createVirtualDisplay を1回しか呼べないので、resize と setSurface で直す。
+     * 大きさを変えたときは true（この回の画像は使わない）。
+     */
+    @Synchronized
+    private fun followRotation(): Boolean {
+        val vd = virtualDisplay ?: return false
+        val (sw, sh) = currentScreenSize()
+        if (sw <= 0 || sh <= 0 || (sw == width && sh == height)) return false
+        width = sw
+        height = sh
+        val newReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        vd.resize(width, height, densityDpi)
+        vd.surface = newReader.surface
+        imageReader?.close()
+        imageReader = newReader
+        lastCapturedBitmap = null
+        return true
+    }
+
+    @Synchronized
     fun captureScreen(): Bitmap? {
+        if (followRotation()) return null
         val reader = imageReader ?: return null
-        val image = reader.acquireLatestImage() ?: return lastCapturedBitmap
+        val image = try {
+            reader.acquireLatestImage()
+        } catch (_: IllegalStateException) {
+            null
+        } ?: return lastCapturedBitmap
         return try {
             val plane = image.planes[0]
             val buffer = plane.buffer
@@ -92,6 +135,7 @@ class ScreenCaptureManager(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun stop() {
         virtualDisplay?.release()
         virtualDisplay = null

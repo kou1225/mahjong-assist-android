@@ -25,3 +25,11 @@ gradle testDebugUnitTest assembleDebug --no-daemon
    - `AssistForegroundService.resetAndRescan`: `scanGeneration` カウンタで読み取り中リセット時の古い結果を確実に破棄。
    - `AndroidManifest.xml`: **オフライン専用のため `INTERNET` 権限は入れない**。
 6. **ライセンス**: 同梱 ONNX モデル由来でプロジェクト全体が **GNU AGPL-3.0** です。`LICENSE` と `THIRD_PARTY_LICENSES.md` を残してください。
+
+## v11（Claude 確認版）で変えたこと・まだ確かめていないこと
+- GitHub Actions でユニットテストと APK ビルドを実行（`./gradlew` を同梱）。
+- ONNX の入出力は実物で確認済み：入力 `images` (1,3,640,640) float、出力 `output0` (1,41,8400)、クラス名の並びもコードと一致。
+- `GrayMatch.kt`：テンプレート照合を「縮小で粗探し→元の大きさで詰める」方式に変更（JVM テスト `GrayMatchTest` あり）。
+- `AppVisibility`：アプリ自身の画面が出ている間は読まない。手動の読み取り・範囲設定・牌登録は直前のゲーム画面を使う。
+- 画面回転時は `VirtualDisplay.resize` + `setSurface` で取り込みの大きさを合わせ直す。
+- 実機（Xperia 5 IV / Redmi Note 10T）での動作・速さはまだ未確認。

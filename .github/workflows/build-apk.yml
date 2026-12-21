@@ -2,10 +2,13 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ "**" ]
+    tags: [ "v*" ]
   pull_request:
-    branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -22,14 +25,36 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
 
       - name: Run unit tests and assemble debug APK
-        run: gradle testDebugUnitTest assembleDebug --no-daemon
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
 
-      - name: Upload debug APK
+      - name: Name the APK with the version
+        id: apk
+        run: |
+          VER="$(tr -d '[:space:]' < VERSION)"
+          NAME="mahjong-assist-android-v${VER}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: mahjong-assist-android-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.name }}
+
+      - name: Upload test report (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: app/build/reports/tests/
+
+      - name: Publish release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "${{ steps.apk.outputs.name }}" \
+            --title "麻雀アシスト Android版 ${GITHUB_REF_NAME}" \
+            --notes-file RELEASE_NOTES.md

@@ -103,7 +103,11 @@ object TemplateMatcher {
         return sqrt((sumSq / count - mean * mean).coerceAtLeast(0.0))
     }
 
-    private fun toGrayArray(bmp: Bitmap): FloatArray {
+    private val grayCache = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Bitmap, GrayImage>())
+
+    /** Bitmap を白黒（輝度）にした物。同じ Bitmap は使い回す。 */
+    fun grayOf(bmp: Bitmap): GrayImage {
+        grayCache[bmp]?.let { return it }
         val w = bmp.width
         val h = bmp.height
         val px = IntArray(w * h)
@@ -113,11 +117,17 @@ object TemplateMatcher {
             val p = px[i]
             gray[i] = ((p shr 16) and 0xFF) * 0.299f + ((p shr 8) and 0xFF) * 0.587f + (p and 0xFF) * 0.114f
         }
-        return gray
+        val img = GrayImage(w, h, gray)
+        grayCache[bmp] = img
+        return img
     }
 
     data class MatchResult(val score: Float, val x: Int, val y: Int)
 
+    /**
+     * src の中で tpl がいちばん合う位置（テンプレート左上）を探す。
+     * 縮小画像で粗く探してから元の大きさで詰めるので、スマホでも現実的な速さで動く。
+     */
     fun matchBestInRange(
         src: Bitmap,
         tpl: Bitmap,
@@ -125,92 +135,17 @@ object TemplateMatcher {
         maxX: Int = src.width - tpl.width,
         minY: Int = 0,
         maxY: Int = src.height - tpl.height,
-        step: Int = 1,
     ): MatchResult {
-        val sw = src.width
-        val tw = tpl.width
-        val th = tpl.height
-        if (tw <= 0 || th <= 0 || tw > sw || th > src.height) {
+        if (tpl.width <= 0 || tpl.height <= 0 || tpl.width > src.width || tpl.height > src.height) {
             return MatchResult(-1f, 0, 0)
         }
-        val x0 = minX.coerceIn(0, sw - tw)
-        val x1 = maxX.coerceIn(0, sw - tw)
-        val y0 = minY.coerceIn(0, src.height - th)
-        val y1 = maxY.coerceIn(0, src.height - th)
-        if (x1 < x0 || y1 < y0) return MatchResult(-1f, 0, 0)
-
-        val srcG = toGrayArray(src)
-        val tplG = toGrayArray(tpl)
-        var tSum = 0.0
-        for (v in tplG) tSum += v
-        val tMean = (tSum / tplG.size).toFloat()
-        var tVar = 0.0
-        val tCentered = FloatArray(tplG.size)
-        for (i in tplG.indices) {
-            val d = tplG[i] - tMean
-            tCentered[i] = d
-            tVar += d * d
-        }
-        if (tVar < 1e-3) return MatchResult(-1f, 0, 0)
-        val tNorm = sqrt(tVar)
-
-        var bestScore = -1f
-        var bestX = x0
-        var bestY = y0
-        val pxStride = if (tw * th > 4000) 2 else 1
-
-        var y = y0
-        while (y <= y1) {
-            var x = x0
-            while (x <= x1) {
-                var sSum = 0.0
-                var sSq = 0.0
-                var dot = 0.0
-                var n = 0
-                var ty = 0
-                while (ty < th) {
-                    val sRow = (y + ty) * sw + x
-                    val tRow = ty * tw
-                    var tx = 0
-                    while (tx < tw) {
-                        val sv = srcG[sRow + tx]
-                        sSum += sv
-                        sSq += sv * sv
-                        dot += sv * tCentered[tRow + tx]
-                        n++
-                        tx += pxStride
-                    }
-                    ty += pxStride
-                }
-                val sVar = (sSq - (sSum * sSum) / n).coerceAtLeast(0.0)
-                if (sVar > 1e-3) {
-                    val tScale = if (pxStride == 1) tNorm else tNorm / pxStride
-                    val score = (dot / (sqrt(sVar) * tScale)).toFloat().coerceIn(-1f, 1f)
-                    if (score > bestScore) {
-                        bestScore = score
-                        bestX = x
-                        bestY = y
-                    }
-                }
-                x += step
-            }
-            y += step
-        }
-        return MatchResult(bestScore, bestX, bestY)
+        val r = GrayMatch.bestMatch(grayOf(src), grayOf(tpl), minX, maxX, minY, maxY)
+        return MatchResult(r.score, r.x, r.y)
     }
 
     fun matchMaxScore(src: Bitmap, tpl: Bitmap): Float {
         if (tpl.width > src.width || tpl.height > src.height) return -1f
-        val coarseStep = if (min(src.width, src.height) >= 160) 2 else 1
-        val rough = matchBestInRange(src, tpl, step = coarseStep)
-        if (coarseStep == 1 || rough.score < 0.55f) return rough.score
-        val fine = matchBestInRange(
-            src, tpl,
-            minX = rough.x - 3, maxX = rough.x + 3,
-            minY = rough.y - 3, maxY = rough.y + 3,
-            step = 1,
-        )
-        return max(rough.score, fine.score)
+        return matchBestInRange(src, tpl).score
     }
 
     fun meanBgrDistance(a: Bitmap, b: Bitmap): Double {
@@ -368,11 +303,13 @@ object TemplateMatcher {
         var best = HandReading(emptyList())
         for (sc in scales) {
             val tpls = getScaledTemplates(templatesDir, sc)
-            var found = detectTilesOnBitmap(crop, tpls, threshold)
+            // いちばんゆるいしきい値で1回だけ探し、しきい値ごとに絞りこむ（何度も探し直さない）
+            val raw = detectTilesRaw(crop, tpls, minOf(threshold, LOOSE_THRESHOLDS.minOrNull() ?: threshold))
+            var found = filterAndNms(raw, threshold)
             var (hand, side, other) = splitHandRow(found)
             if (hand.size < 14 && hand.size !in VALID_HAND_COUNTS) {
                 for (loose in LOOSE_THRESHOLDS) {
-                    val lf = detectTilesOnBitmap(crop, tpls, loose)
+                    val lf = filterAndNms(raw, loose)
                     val (lh, ls, lo) = splitHandRow(lf)
                     if (lh.size > hand.size && lh.size <= 14) {
                         found = lf; hand = lh; side = ls; other = lo
@@ -402,42 +339,34 @@ object TemplateMatcher {
         return best
     }
 
+    /** 登録画像ごとに、画面の中で合う場所をすべて集める（しきい値は minThreshold 以上）。 */
+    private fun detectTilesRaw(
+        src: Bitmap,
+        templates: Map<String, Bitmap>,
+        minThreshold: Float,
+    ): List<DetectedTile> {
+        val srcGray = grayOf(src)
+        return templates.entries.toList().parallelStream().map { entry ->
+            val code = entry.key
+            val tpl = entry.value
+            if (tpl.width > src.width || tpl.height > src.height) {
+                emptyList<DetectedTile>()
+            } else {
+                GrayMatch.findAll(srcGray, grayOf(tpl), minThreshold).map {
+                    DetectedTile(code, it.x, it.y, tpl.width, tpl.height, it.score)
+                }
+            }
+        }.collect(java.util.stream.Collectors.toList()).flatten()
+    }
+
     private fun detectTilesOnBitmap(
         src: Bitmap,
         templates: Map<String, Bitmap>,
         threshold: Float,
-    ): List<DetectedTile> {
-        val raw = mutableListOf<DetectedTile>()
-        for ((code, tpl) in templates) {
-            val tw = tpl.width
-            val th = tpl.height
-            if (tw > src.width || th > src.height) continue
-            // 画面を縦ストリップ・横グリッドで粗くスキャンして複数枚の同一牌も検出
-            val stepX = max(8, tw / 3)
-            val stepY = max(8, th / 3)
-            var y = 0
-            while (y <= src.height - th) {
-                var x = 0
-                while (x <= src.width - tw) {
-                    val res = matchBestInRange(src, tpl, x, min(src.width - tw, x + stepX), y, min(src.height - th, y + stepY), step = 2)
-                    if (res.score >= threshold) {
-                        val fine = matchBestInRange(
-                            src, tpl,
-                            res.x - 2, res.x + 2,
-                            res.y - 2, res.y + 2,
-                            step = 1,
-                        )
-                        if (fine.score >= threshold) {
-                            raw.add(DetectedTile(code, fine.x, fine.y, tw, th, fine.score))
-                        }
-                    }
-                    x += stepX
-                }
-                y += stepY
-            }
-        }
-        return applyNms(raw, 0.3f)
-    }
+    ): List<DetectedTile> = applyNms(detectTilesRaw(src, templates, threshold), 0.3f)
+
+    private fun filterAndNms(raw: List<DetectedTile>, threshold: Float): List<DetectedTile> =
+        applyNms(raw.filter { it.score >= threshold }, 0.3f)
 
     private fun splitHandRow(tiles: List<DetectedTile>): Triple<List<DetectedTile>, Int, Int> {
         if (tiles.isEmpty()) return Triple(emptyList(), 0, 0)

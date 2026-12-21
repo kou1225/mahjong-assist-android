@@ -12,6 +12,7 @@ import android.graphics.Rect
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -29,6 +30,7 @@ import com.mahjongassist.engine.TargetYaku
 import com.mahjongassist.model.Tiles
 import com.mahjongassist.overlay.OverlayFrameView
 import com.mahjongassist.overlay.OverlayManager
+import com.mahjongassist.ui.AppVisibility
 import com.mahjongassist.vision.AiRecognizer
 import com.mahjongassist.vision.DetectedTile
 import com.mahjongassist.vision.HandReading
@@ -91,6 +93,20 @@ class AssistForegroundService : Service() {
         @Volatile
         var instance: AssistForegroundService? = null
             private set
+
+        /**
+         * 取り込みを始める前（サービスがまだ動いていない時）に変えた設定も覚えておく。
+         * これがないと、開始前に選んだ「読み取り方」や「狙う役」が開始時に初期値へ戻ってしまう。
+         */
+        fun updateSettings(transform: (AssistUiState) -> AssistUiState) {
+            _uiState.value = transform(_uiState.value)
+        }
+
+        /** ゲーム画面の履歴として残す枚数（メモリを使いすぎない数）。 */
+        private const val GAME_FRAME_HISTORY = 3
+
+        /** アプリの画面を開く直前、この時間より前に取った画像を「ゲーム画面」として使う。 */
+        private const val GAME_FRAME_MARGIN_MS = 500L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -103,6 +119,9 @@ class AssistForegroundService : Service() {
     private val scanGeneration = AtomicInteger(0)
 
     private var lastFrameBitmap: Bitmap? = null
+
+    /** アプリの画面が出ていない時に取り込んだ画像（＝ゲーム画面）の履歴。新しい順。 */
+    private val gameFrames = ArrayDeque<Pair<Long, Bitmap>>()
     private var lastDiscardRect: Rect? = null
     private var lastCallRects: List<Rect> = emptyList()
     private var lastButtons: CallButtonsDetected = CallButtonsDetected()
@@ -135,8 +154,9 @@ class AssistForegroundService : Service() {
                         overlayManager.hideAll()
                         _uiState.value = _uiState.value.copy(isCapturing = false)
                     }
+                    synchronized(gameFrames) { gameFrames.clear() }
                     _uiState.value = _uiState.value.copy(isCapturing = true)
-                    if (_uiState.value.autoScanEnabled) startAutoScan()
+                    startAutoScan()
                 }
             }
             ACTION_STOP -> {
@@ -177,9 +197,28 @@ class AssistForegroundService : Service() {
             .setOngoing(true)
             .build()
 
-    fun getLastCapturedBitmap(): Bitmap? = captureManager.getLastBitmap()
+    /**
+     * 最後に見えていたゲーム画面。
+     * このアプリの画面（メイン・範囲設定・牌登録）が出ている間の画像は使わない。
+     */
+    fun getLastGameFrame(): Bitmap? {
+        if (!AppVisibility.isAppUiOnScreen()) {
+            // ゲームが前に出ている：今の画面をそのまま使う
+            captureManager.captureScreen()?.let { rememberGameFrame(it); return it }
+        }
+        val limit = AppVisibility.lastShownAtMs - GAME_FRAME_MARGIN_MS
+        synchronized(gameFrames) {
+            return (gameFrames.firstOrNull { it.first <= limit } ?: gameFrames.lastOrNull())?.second
+        }
+    }
 
-    fun captureOneFrame(): Bitmap? = captureManager.captureScreen()
+    private fun rememberGameFrame(bmp: Bitmap) {
+        synchronized(gameFrames) {
+            if (gameFrames.firstOrNull()?.second === bmp) return
+            gameFrames.addFirst(SystemClock.elapsedRealtime() to bmp)
+            while (gameFrames.size > GAME_FRAME_HISTORY) gameFrames.removeLast()
+        }
+    }
 
     fun setReadingMode(mode: ReadingMode) {
         _uiState.value = _uiState.value.copy(readingMode = mode)
@@ -203,12 +242,9 @@ class AssistForegroundService : Service() {
 
     fun setAutoScanEnabled(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(autoScanEnabled = enabled)
-        if (enabled && captureManager.isRunning()) {
-            lastFrameBitmap = null
-            startAutoScan()
-        } else {
-            stopAutoScan()
-        }
+        // 見張りのループは取り込み中ずっと動いていて、ON/OFF はループの中で見る
+        if (enabled) lastFrameBitmap = null
+        if (captureManager.isRunning() && autoScanJob?.isActive != true) startAutoScan()
     }
 
     fun hideOverlay() {
@@ -241,7 +277,7 @@ class AssistForegroundService : Service() {
         if (rescan && captureManager.isRunning()) {
             triggerScanNow()
         }
-        if (_uiState.value.autoScanEnabled && captureManager.isRunning()) {
+        if (captureManager.isRunning()) {
             startAutoScan()
         }
     }
@@ -270,10 +306,14 @@ class AssistForegroundService : Service() {
     private fun startAutoScan() {
         stopAutoScan()
         autoScanJob = scope.launch {
-            while (isActive && captureManager.isRunning() && _uiState.value.autoScanEnabled) {
+            while (isActive && captureManager.isRunning()) {
                 delay(AUTO_SCAN_INTERVAL_MS)
+                // このアプリの画面が出ている間は、ゲーム画面ではないので読まない（結果を上書きしない）
+                if (AppVisibility.isAppUiOnScreen()) continue
                 if (scanJob?.isActive == true) continue
                 val bmp = captureManager.captureScreen() ?: continue
+                rememberGameFrame(bmp)
+                if (!_uiState.value.autoScanEnabled) continue
                 val prev = lastFrameBitmap
                 val profile = profileStore.getCurrent()
                 val region = profileStore.loadScanRegion(profile.scanRegionFile)
@@ -309,7 +349,15 @@ class AssistForegroundService : Service() {
             )
             return
         }
-        val bmp = captureManager.captureScreen() ?: return
+        val bmp = getLastGameFrame()
+        if (bmp == null) {
+            _uiState.value = _uiState.value.copy(
+                headline = "ゲーム画面がまだ取り込めていません",
+                headlineColor = 0xFFC01C28.toInt(),
+                summary = "麻雀ゲームの画面を一度表示してから、もう一度押してください。",
+            )
+            return
+        }
         runScanOnBitmap(bmp)
     }
 

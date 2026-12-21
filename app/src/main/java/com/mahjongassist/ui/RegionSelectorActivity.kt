@@ -43,10 +43,10 @@ class RegionSelectorActivity : AppCompatActivity() {
         viewBox = findViewById(R.id.viewRegionBox)
         tvHint = findViewById(R.id.tvRegionHint)
 
-        captured = AssistForegroundService.instance?.captureOneFrame()
-            ?: AssistForegroundService.instance?.getLastCapturedBitmap()
+        // 開いた瞬間の画面はこのアプリ自身なので、その前に見えていたゲーム画面を使う
+        captured = AssistForegroundService.instance?.getLastGameFrame()
         if (captured == null) {
-            Toast.makeText(this, "先にメイン画面で「画面取り込みを開始」してください。", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "先に「画面取り込みを開始」して、麻雀ゲームの画面を一度表示してから開いてください。", Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -96,6 +96,16 @@ class RegionSelectorActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnRegionCancel).setOnClickListener { finish() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppVisibility.onResumed()
+    }
+
+    override fun onPause() {
+        AppVisibility.onPaused()
+        super.onPause()
     }
 
     private fun updateBox(x1: Float, y1: Float, x2: Float, y2: Float) {

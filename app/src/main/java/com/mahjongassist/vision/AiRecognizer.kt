@@ -253,6 +253,53 @@ object AiRecognizer {
         return TemplateMatcher.applyNms(candidates, 0.25f)
     }
 
+    // 大きな画面を、AIが読みやすい大きさの窓に分けて読むときの設定（PC版 v10 と同じ）
+    private const val TILE_WINDOW = 640
+    private const val TILE_STRIDE = 480
+
+    private fun windowStarts(length: Int): List<Int> {
+        if (length <= TILE_WINDOW) return listOf(0)
+        val points = (0 until (length - TILE_WINDOW) step TILE_STRIDE).toMutableList()
+        points.add(length - TILE_WINDOW)
+        return points.distinct().sorted()
+    }
+
+    /**
+     * PC版 v10 の _detect_tiled と同じ：画像を重なりのある窓に分けて読み、牌を小さくしすぎずに検出する。
+     * 画面全体をそのまま 640px に縮めると、牌が小さくなって読めないことがあるため。
+     */
+    private fun detectTiled(
+        env: OrtEnvironment,
+        session: OrtSession,
+        crop: Bitmap,
+        confThreshold: Float,
+    ): List<DetectedTile> {
+        val w = crop.width
+        val h = crop.height
+        if (max(w, h) <= (TILE_WINDOW * 1.5f).toInt()) {
+            return detectOnCrop(env, session, crop, confThreshold)
+        }
+        val found = mutableListOf<DetectedTile>()
+        val edge = 3
+        for (y0 in windowStarts(h)) {
+            for (x0 in windowStarts(w)) {
+                val winW = min(TILE_WINDOW, w - x0)
+                val winH = min(TILE_WINDOW, h - y0)
+                val win = Bitmap.createBitmap(crop, x0, y0, winW, winH)
+                for (t in detectOnCrop(env, session, win, confThreshold)) {
+                    // 窓の内側の切れ目にかかった（牌が途中で切れた）枠は使わない
+                    val cutLeft = x0 > 0 && t.x <= edge
+                    val cutTop = y0 > 0 && t.y <= edge
+                    val cutRight = x0 + winW < w && t.x + t.width >= winW - edge
+                    val cutBottom = y0 + winH < h && t.y + t.height >= winH - edge
+                    if (cutLeft || cutTop || cutRight || cutBottom) continue
+                    found.add(t.copy(x = t.x + x0, y = t.y + y0))
+                }
+            }
+        }
+        return TemplateMatcher.applyNms(found, 0.35f)
+    }
+
     private fun recognizeOnRegion(
         env: OrtEnvironment,
         session: OrtSession,
@@ -268,7 +315,7 @@ object AiRecognizer {
         if (rw <= 0 || rh <= 0) return HandReading(emptyList())
 
         val crop = Bitmap.createBitmap(image, rx, ry, rw, rh)
-        val found = detectOnCrop(env, session, crop, confThreshold)
+        val found = detectTiled(env, session, crop, confThreshold)
         val (hand, side, other) = pickHandRowAi(found, preferBottom)
         var best = HandReading(
             tiles = hand.map { it.copy(x = it.x + rx, y = it.y + ry) },
@@ -281,7 +328,7 @@ object AiRecognizer {
         val needsRetry = (best.tiles.size !in TemplateMatcher.VALID_HAND_COUNTS) ||
             (best.tiles.size < 14 && hasInternalGap(best.tiles))
         if (needsRetry && confThreshold > REGION_FALLBACK_CONF) {
-            val lf = detectOnCrop(env, session, crop, REGION_FALLBACK_CONF)
+            val lf = detectTiled(env, session, crop, REGION_FALLBACK_CONF)
             val (lh, ls, lo) = pickHandRowAi(lf, preferBottom)
             if (lh.size in (best.tiles.size + 1)..14 &&
                 (lh.size in TemplateMatcher.VALID_HAND_COUNTS || !hasInternalGap(lh))
@@ -337,7 +384,7 @@ object AiRecognizer {
         var best = HandReading(hf, 1.0f, sf, of, foundFull)
 
         if (best.tiles.size < 8 && h >= 200) {
-            val splitY = (h * 0.55f).toInt()
+            val splitY = (h * 0.5f).toInt()
             val bot = recognizeOnRegion(env, session, screen, ScanRegion(0, splitY, w, h - splitY), confThreshold, true)
             if (bot.tiles.size > best.tiles.size) best = bot
         }
