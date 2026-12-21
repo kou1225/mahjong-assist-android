@@ -4,19 +4,11 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <ImageView
+    <com.mahjongassist.ui.ZoomSelectImageView
         android:id="@+id/ivRegionScreen"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:contentDescription="取り込んだ画面"
-        android:scaleType="fitCenter" />
-
-    <View
-        android:id="@+id/viewRegionBox"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:background="#331C71D8"
-        android:visibility="gone" />
+        android:contentDescription="取り込んだ画面" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -30,7 +22,7 @@
             android:id="@+id/tvRegionHint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="手牌が並んでいる範囲（ツモ牌も入る広さ）を指でなぞって囲んでください。"
+            android:text="手牌が並んでいる範囲（ツモ牌も入る広さ）を指でなぞって囲んでください。2本指で広げると拡大、2本指で動かすと移動、2回タップで元に戻ります。"
             android:textColor="#FFFFFF"
             android:textSize="12sp" />
 
@@ -69,5 +61,15 @@
                 android:textColor="#FFFFFF"
                 android:textSize="12sp" />
         </LinearLayout>
+
+        <Button
+            android:id="@+id/btnRegionPickImage"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="写真・ファイルから画像を選ぶ"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp" />
     </LinearLayout>
 </FrameLayout>

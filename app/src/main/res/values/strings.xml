@@ -7,6 +7,12 @@
     <string name="notif_channel_name">麻雀アシスト（画面読み取り）</string>
     <string name="notif_title">麻雀アシスト 実行中</string>
     <string name="notif_text">オフライン練習画面の読み取りを行っています</string>
+    <string name="notif_text_auto_on">自動読み込み：ON（下のボタンで操作できます）</string>
+    <string name="notif_text_auto_off">自動読み込み：OFF（「読み取る」を押してから通知を閉じると読みます）</string>
+    <string name="notif_action_scan">読み取る</string>
+    <string name="notif_action_auto_on">自動ON</string>
+    <string name="notif_action_auto_off">自動OFF</string>
+    <string name="notif_action_stop">停止</string>
     <string name="btn_grant_overlay">重ね表示を許可</string>
     <string name="btn_start_capture">画面取り込みを開始</string>
     <string name="btn_stop_capture">画面取り込みを停止</string>

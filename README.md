@@ -1,4 +1,4 @@
-# 麻雀アシスト Android版（オフライン練習用・v12）
+# 麻雀アシスト Android版（オフライン練習用・v13）
 
 Windows PC版 **v10**（`mahjong-assist-pc-v10-source.zip`）の機能を、そのまま **Android（Kotlin）** 向けに移植したソースコード一式です。
 
@@ -7,6 +7,14 @@ Windows PC版 **v10**（`mahjong-assist-pc-v10-source.zip`）の機能を、そ�
 > **通信なし**：`AndroidManifest.xml` に **`INTERNET` 権限を一切宣言していません**。すべて端末の中だけで動きます。
 >
 > **ライセンス**：同梱 AI モデル（`mahjong-yolon-best.onnx`）が Ultralytics YOLOv11n 由来のため、**アプリ全体が GNU AGPL-3.0** です。
+
+## v13 の変更
+- **AIが読まない問題**：読み取り範囲を決めたときなどに、牌がAIにとって大きすぎる状態で渡していたため読めていませんでした。牌の大きさをAIに合う大きさ（約30px）へ自動で合わせて読むようにしました
+- **速さ**：1回の読み取りでAIを5回前後動かしていたのを、ふつうは1〜2回にしました。読み取りにかかった時間をメイン画面の下に出します
+- **通知から使える**：通知の「読み取る」「自動ON／自動OFF」「停止」で操作できます。「読み取る」は、押したあと通知を閉じるとゲーム画面を読みます。通知を押すとメイン画面が開きます
+- **写真・ファイルから選べる**：「牌の画像を登録する」と「読み取り範囲を設定」で、ゲームのスクリーンショットなどを選んで使えます
+- **拡大できる**：「牌の画像を登録する」と「読み取り範囲を設定」の画像を、2本指で拡大・移動できます（2回タップで元の大きさ）
+- 「AIでまとめて自動登録」で登録できなかったときに、AIが読めた牌の数を出すようにしました
 
 ## v12 の変更
 - アプリの中身は v11 と同じです。毎回同じ署名の鍵で作るようにしたので、次の版からはアンインストールせずに上書きで更新できます（v11 から v12 に変えるときだけ、一度アンインストールが必要です）
@@ -40,7 +48,7 @@ mahjong-assist-android/
 ├── THIRD_PARTY_LICENSES.md         # 利用ライブラリ・モデル表記
 ├── HANDOFF_FOR_AI.md               # 次のAI向け引き継ぎ・ビルド手順
 ├── README.md                       # この説明書
-├── VERSION                         # 12
+├── VERSION                         # 13
 ├── build.gradle.kts / settings.gradle.kts / gradle.properties
 ├── gradle/wrapper/gradle-wrapper.properties
 ├── .github/workflows/build-apk.yml # GitHub Actions で APK ビルドする設定

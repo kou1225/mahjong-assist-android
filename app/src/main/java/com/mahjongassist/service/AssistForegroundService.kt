@@ -3,6 +3,7 @@ package com.mahjongassist.service
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -31,6 +32,7 @@ import com.mahjongassist.model.Tiles
 import com.mahjongassist.overlay.OverlayFrameView
 import com.mahjongassist.overlay.OverlayManager
 import com.mahjongassist.ui.AppVisibility
+import com.mahjongassist.ui.MainActivity
 import com.mahjongassist.vision.AiRecognizer
 import com.mahjongassist.vision.DetectedTile
 import com.mahjongassist.vision.HandReading
@@ -79,6 +81,11 @@ class AssistForegroundService : Service() {
     companion object {
         const val ACTION_START = "com.mahjongassist.ACTION_START"
         const val ACTION_STOP = "com.mahjongassist.ACTION_STOP"
+        const val ACTION_SCAN_FROM_NOTIFICATION = "com.mahjongassist.ACTION_SCAN_FROM_NOTIFICATION"
+        const val ACTION_TOGGLE_AUTO_SCAN = "com.mahjongassist.ACTION_TOGGLE_AUTO_SCAN"
+
+        /** 通知の「読み取る」を押してから、通知を閉じるのを待つ長さ。 */
+        private const val NOTIFICATION_SCAN_TIMEOUT_MS = 10_000L
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
 
@@ -159,6 +166,8 @@ class AssistForegroundService : Service() {
                     startAutoScan()
                 }
             }
+            ACTION_SCAN_FROM_NOTIFICATION -> scanFromNotification()
+            ACTION_TOGGLE_AUTO_SCAN -> setAutoScanEnabled(!_uiState.value.autoScanEnabled)
             ACTION_STOP -> {
                 stopAutoScan()
                 overlayManager.hideAll()
@@ -189,13 +198,105 @@ class AssistForegroundService : Service() {
         nm.createNotificationChannel(ch)
     }
 
-    private fun buildNotification(): Notification =
-        NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
+    private fun servicePendingIntent(action: String, requestCode: Int): PendingIntent =
+        PendingIntent.getService(
+            this,
+            requestCode,
+            Intent(this, AssistForegroundService::class.java).setAction(action),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    /**
+     * 通知から操作できるようにする（ゲームの画面のまま使える）。
+     * ・読み取る：通知を閉じたあとのゲーム画面を読む
+     * ・自動読み込み ON/OFF
+     * ・停止：画面取り込みを止める
+     * 通知そのものを押すとメイン画面が開く。
+     */
+    private fun buildNotification(): Notification {
+        val auto = _uiState.value.autoScanEnabled
+        val openMain = PendingIntent.getActivity(
+            this,
+            10,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_mahjong)
             .setContentTitle(getString(R.string.notif_title))
-            .setContentText(getString(R.string.notif_text))
+            .setContentText(
+                if (auto) getString(R.string.notif_text_auto_on) else getString(R.string.notif_text_auto_off)
+            )
+            .setContentIntent(openMain)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(0, getString(R.string.notif_action_scan), servicePendingIntent(ACTION_SCAN_FROM_NOTIFICATION, 11))
+            .addAction(
+                0,
+                getString(if (auto) R.string.notif_action_auto_off else R.string.notif_action_auto_on),
+                servicePendingIntent(ACTION_TOGGLE_AUTO_SCAN, 12),
+            )
+            .addAction(0, getString(R.string.notif_action_stop), servicePendingIntent(ACTION_STOP, 13))
             .build()
+    }
+
+    /** 自動読み込みの ON/OFF が変わったら、通知のボタンの文字も変える。 */
+    private fun refreshNotification() {
+        if (!captureManager.isRunning()) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        runCatching { nm.notify(NOTIF_ID, buildNotification()) }
+    }
+
+    private var notificationScanJob: Job? = null
+
+    /**
+     * 通知の「読み取る」：通知を開いている間の画面には通知が写っているので、
+     * 通知が閉じて画面がゲームに戻り、落ち着いてから読む。
+     */
+    private fun scanFromNotification() {
+        if (!captureManager.isRunning()) return
+        notificationScanJob?.cancel()
+        _uiState.value = _uiState.value.copy(
+            headline = "通知を閉じると読み取ります",
+            headlineColor = 0xFF1A5FB4.toInt(),
+            summary = "通知を上にはらって閉じてください。",
+        )
+        notificationScanJob = scope.launch {
+            val start = SystemClock.elapsedRealtime()
+            val first = captureManager.captureScreen()
+            var prev: Bitmap? = null
+            var changedAt = 0L
+            while (isActive && SystemClock.elapsedRealtime() - start < NOTIFICATION_SCAN_TIMEOUT_MS) {
+                delay(250)
+                if (AppVisibility.isAppUiOnScreen()) continue
+                val cur = captureManager.captureScreen() ?: continue
+                if (changedAt == 0L) {
+                    // 通知が閉じて画面が変わるのを待つ
+                    val moved = first == null ||
+                        ScreenCaptureManager.computeRegionDiff(first, cur, null, null, emptyList()) > 0.02f
+                    if (moved) changedAt = SystemClock.elapsedRealtime()
+                    prev = cur
+                    continue
+                }
+                val settled = prev != null &&
+                    ScreenCaptureManager.computeRegionDiff(prev, cur, null, null, emptyList()) < FRAME_CHANGE_RATIO_THRESHOLD
+                // ゲームの画面が動き続けていても、閉じてから1.5秒たったら読む
+                if (settled || SystemClock.elapsedRealtime() - changedAt > 1_500L) {
+                    rememberGameFrame(cur)
+                    runScanOnBitmap(cur)
+                    return@launch
+                }
+                prev = cur
+            }
+            if (isActive) {
+                _uiState.value = _uiState.value.copy(
+                    headline = "通知が閉じられなかったので読み取りませんでした",
+                    headlineColor = 0xFFC01C28.toInt(),
+                    summary = "通知の「読み取る」を押したら、通知を閉じてください。",
+                )
+            }
+        }
+    }
 
     /**
      * 最後に見えていたゲーム画面。
@@ -245,6 +346,7 @@ class AssistForegroundService : Service() {
         // 見張りのループは取り込み中ずっと動いていて、ON/OFF はループの中で見る
         if (enabled) lastFrameBitmap = null
         if (captureManager.isRunning() && autoScanJob?.isActive != true) startAutoScan()
+        refreshNotification()
     }
 
     fun hideOverlay() {
@@ -370,6 +472,7 @@ class AssistForegroundService : Service() {
         val autoReg = _uiState.value.autoRegisterEnabled
 
         scanJob = scope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
             val reading: HandReading = when (mode) {
                 ReadingMode.HYBRID -> AiRecognizer.recognizeHandHybrid(
                     this@AssistForegroundService, bmp, profile.templatesDir, searchRegion = region, useBandHint = true,
@@ -406,6 +509,8 @@ class AssistForegroundService : Service() {
                     updateStatusInfo()
                 }
             }
+            val sec = (SystemClock.elapsedRealtime() - startedAt) / 1000f
+            notes.add("※読み取りにかかった時間：${"%.1f".format(sec)}秒（読めた牌：${reading.tiles.size}枚）")
             lastReadingNotes = notes
 
             val slots = reading.tiles.map { t ->
@@ -419,8 +524,8 @@ class AssistForegroundService : Service() {
     fun updateSlotsAndRecalculate(newSlots: List<HandSlotState>) {
         // 手動修正時は自動読み込みをOFFにして上書きを防ぐ
         if (_uiState.value.autoScanEnabled) {
-            stopAutoScan()
             _uiState.value = _uiState.value.copy(autoScanEnabled = false)
+            refreshNotification()
         }
         _uiState.value = _uiState.value.copy(slots = newSlots)
         recalculateFromSlots(keepNotes = false)

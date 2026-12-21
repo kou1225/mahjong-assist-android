@@ -1,19 +1,17 @@
 package com.mahjongassist.ui
 
-import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
-import android.view.MotionEvent
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.mahjongassist.R
@@ -23,23 +21,18 @@ import com.mahjongassist.engine.CallAdvisor
 import com.mahjongassist.model.Tiles
 import com.mahjongassist.service.AssistForegroundService
 import com.mahjongassist.vision.AiRecognizer
-import com.mahjongassist.vision.ScanRegion
 import com.mahjongassist.vision.TemplateMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * 牌画像（37種）と鳴き／リーチ／ロンボタン（5種）を指で囲んで登録する画面。
  */
 class TileRegisterActivity : AppCompatActivity() {
     private lateinit var profileStore: GameProfileStore
-    private lateinit var ivScreen: ImageView
-    private lateinit var viewBox: View
+    private lateinit var ivScreen: ZoomSelectImageView
     private lateinit var ivPreview: ImageView
     private lateinit var spinnerItem: Spinner
     private lateinit var tvItemInfo: TextView
@@ -48,11 +41,23 @@ class TileRegisterActivity : AppCompatActivity() {
         Tiles.ALL_TILES.map { it.code to it.label } + CallAdvisor.CALL_BUTTON_ITEMS
 
     private var captured: Bitmap? = null
-    private var startX = 0f
-    private var startY = 0f
-    private var selectedBox: ScanRegion? = null
 
-    @SuppressLint("ClickableViewAccessibility")
+    /** 写真・ファイルから選んだ画像を使っているとき true（読み取り範囲は画面の座標なので使わない）。 */
+    private var fromFile = false
+
+    private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val bmp = ImagePick.load(this, uri)
+        if (bmp == null) {
+            Toast.makeText(this, "画像を開けませんでした。", Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
+        captured = bmp
+        fromFile = true
+        ivScreen.setImage(bmp)
+        Toast.makeText(this, "選んだ画像（${bmp.width}×${bmp.height}px）から牌を囲めます。", Toast.LENGTH_SHORT).show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_tile_register)
@@ -62,7 +67,6 @@ class TileRegisterActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvRegGame).text = "牌の画像を登録する（${profile.name}）"
 
         ivScreen = findViewById(R.id.ivRegScreen)
-        viewBox = findViewById(R.id.viewRegBox)
         ivPreview = findViewById(R.id.ivRegPreview)
         spinnerItem = findViewById(R.id.spinnerRegItem)
         tvItemInfo = findViewById(R.id.tvRegItemInfo)
@@ -70,9 +74,9 @@ class TileRegisterActivity : AppCompatActivity() {
         // 開いた瞬間の画面はこのアプリ自身なので、その前に見えていたゲーム画面を使う
         captured = AssistForegroundService.instance?.getLastGameFrame()
         if (captured != null) {
-            ivScreen.setImageBitmap(captured)
+            ivScreen.setImage(captured)
         } else {
-            Toast.makeText(this, "「画面取り込みを開始」して麻雀ゲームの画面を一度表示してから開くと、牌を切り抜けます。", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "ゲーム画面がまだないので、「写真・ファイルから画像を選ぶ」でゲームのスクリーンショットを選べます。", Toast.LENGTH_LONG).show()
         }
 
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, items.map { it.second })
@@ -85,24 +89,7 @@ class TileRegisterActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        ivScreen.setOnTouchListener { _, event ->
-            val bmp = captured ?: return@setOnTouchListener false
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = event.x
-                    startY = event.y
-                    viewBox.visibility = View.VISIBLE
-                    updateBox(startX, startY, startX, startY)
-                    true
-                }
-                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
-                    updateBox(startX, startY, event.x, event.y)
-                    selectedBox = mapViewRectToBitmap(bmp, startX, startY, event.x, event.y)
-                    true
-                }
-                else -> false
-            }
-        }
+        findViewById<Button>(R.id.btnRegPickImage).setOnClickListener { pickImage.launch(ImagePick.MIME) }
 
         findViewById<Button>(R.id.btnRegSave).setOnClickListener { saveSelected() }
         findViewById<Button>(R.id.btnRegDelete).setOnClickListener { deleteSelected() }
@@ -129,7 +116,7 @@ class TileRegisterActivity : AppCompatActivity() {
             Toast.makeText(this, "先に画面を取り込んでください。", Toast.LENGTH_SHORT).show()
             return
         }
-        val box = selectedBox ?: run {
+        val box = ivScreen.getSelection() ?: run {
             Toast.makeText(this, "牌またはボタンを指で囲んでください。", Toast.LENGTH_SHORT).show()
             return
         }
@@ -164,21 +151,27 @@ class TileRegisterActivity : AppCompatActivity() {
             return
         }
         val profile = profileStore.getCurrent()
-        val region = profileStore.loadScanRegion(profile.scanRegionFile)
+        val region = if (fromFile) null else profileStore.loadScanRegion(profile.scanRegionFile)
+        val button = findViewById<Button>(R.id.btnRegAutoBatch)
+        button.isEnabled = false
+        Toast.makeText(this, "AIで読み取っています…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
-            val saved = withContext(Dispatchers.Default) {
-                val reading = AiRecognizer.recognizeHandAi(
+            val (reading, saved) = withContext(Dispatchers.Default) {
+                val r = AiRecognizer.recognizeHandAi(
                     this@TileRegisterActivity, bmp, searchRegion = region, useBandHint = false,
                 )
-                AutoRegister.autoRegisterFromTiles(bmp, reading.tiles, profile.templatesDir)
+                r to AutoRegister.autoRegisterFromTiles(bmp, r.tiles, profile.templatesDir)
             }
+            button.isEnabled = true
             TemplateMatcher.clearTemplateCaches()
             AssistForegroundService.instance?.updateStatusInfo()
             refreshPreview()
             val msg = if (saved.isNotEmpty()) {
                 "未登録の牌を ${saved.size} 種まとめて登録しました（既存は上書きなし）。"
             } else {
-                "新しく登録できる未登録の牌は見つかりませんでした。"
+                val sure = reading.tiles.count { it.score >= AutoRegister.AUTO_REGISTER_MIN_SCORE }
+                "新しく登録できる未登録の牌は見つかりませんでした。" +
+                    "（AIが読めた牌：${reading.tiles.size}枚、自信がある牌：${sure}枚）"
             }
             Toast.makeText(this@TileRegisterActivity, msg, Toast.LENGTH_LONG).show()
         }
@@ -192,30 +185,5 @@ class TileRegisterActivity : AppCompatActivity() {
     override fun onPause() {
         AppVisibility.onPaused()
         super.onPause()
-    }
-
-    private fun updateBox(x1: Float, y1: Float, x2: Float, y2: Float) {
-        val left = min(x1, x2).roundToInt()
-        val top = min(y1, y2).roundToInt()
-        val w = max(1, (max(x1, x2) - left).roundToInt())
-        val h = max(1, (max(y1, y2) - top).roundToInt())
-        viewBox.layoutParams = FrameLayout.LayoutParams(w, h).apply {
-            leftMargin = left
-            topMargin = top
-        }
-    }
-
-    private fun mapViewRectToBitmap(bmp: Bitmap, x1: Float, y1: Float, x2: Float, y2: Float): ScanRegion? {
-        val vw = ivScreen.width.toFloat()
-        val vh = ivScreen.height.toFloat()
-        if (vw <= 0f || vh <= 0f) return null
-        val scale = min(vw / bmp.width, vh / bmp.height)
-        val offX = (vw - bmp.width * scale) / 2f
-        val offY = (vh - bmp.height * scale) / 2f
-        val bx1 = ((min(x1, x2) - offX) / scale).roundToInt().coerceIn(0, bmp.width - 1)
-        val by1 = ((min(y1, y2) - offY) / scale).roundToInt().coerceIn(0, bmp.height - 1)
-        val bx2 = ((max(x1, x2) - offX) / scale).roundToInt().coerceIn(bx1 + 1, bmp.width)
-        val by2 = ((max(y1, y2) - offY) / scale).roundToInt().coerceIn(by1 + 1, bmp.height)
-        return ScanRegion(bx1, by1, bx2 - bx1, by2 - by1)
     }
 }

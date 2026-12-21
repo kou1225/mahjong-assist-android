@@ -19,8 +19,17 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:text="下の画像から牌（またはポン・チー・カン・リーチ・ロンボタン）を指で囲み、種類を選んで保存してください。"
+        android:text="下の画像から牌（またはポン・チー・カン・リーチ・ロンボタン）を指で囲み、種類を選んで保存してください。2本指で広げると拡大、2本指で動かすと移動、2回タップで元に戻ります。"
         android:textColor="@color/text_sub"
+        android:textSize="12sp" />
+
+    <Button
+        android:id="@+id/btnRegPickImage"
+        style="?attr/materialButtonOutlinedStyle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="写真・ファイルから画像を選ぶ"
         android:textSize="12sp" />
 
     <FrameLayout
@@ -31,19 +40,11 @@
         android:layout_weight="1"
         android:background="#222222">
 
-        <ImageView
+        <com.mahjongassist.ui.ZoomSelectImageView
             android:id="@+id/ivRegScreen"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:contentDescription="登録用スクリーンショット"
-            android:scaleType="fitCenter" />
-
-        <View
-            android:id="@+id/viewRegBox"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:background="#44FF2E93"
-            android:visibility="gone" />
+            android:contentDescription="登録用の画面" />
     </FrameLayout>
 
     <LinearLayout
