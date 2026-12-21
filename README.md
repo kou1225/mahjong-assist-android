@@ -63,7 +63,7 @@ mahjong-assist-android/
 
 ## ビルド方法（APKにしたい場合）
 - GitHub に push すると Actions（`.github/workflows/build-apk.yml`）がテストとビルドをして、APK を「Artifacts」に置きます。
-- `v11` のようなタグを付けて push すると、APK を Releases に出します。
+- `VERSION` の番号を上げて main に push すると、その版の APK を Releases に出します（同じ番号は1回だけ）。
 - 手元でビルドする場合（JDK 17 と Android SDK が必要）：`./gradlew testDebugUnitTest assembleDebug`
 
 ## AIモデルとデータの出所
