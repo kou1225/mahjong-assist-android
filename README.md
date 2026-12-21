@@ -1,4 +1,4 @@
-# 麻雀アシスト Android版（オフライン練習用・v11）
+# 麻雀アシスト Android版（オフライン練習用・v12）
 
 Windows PC版 **v10**（`mahjong-assist-pc-v10-source.zip`）の機能を、そのまま **Android（Kotlin）** 向けに移植したソースコード一式です。
 
@@ -7,6 +7,9 @@ Windows PC版 **v10**（`mahjong-assist-pc-v10-source.zip`）の機能を、そ�
 > **通信なし**：`AndroidManifest.xml` に **`INTERNET` 権限を一切宣言していません**。すべて端末の中だけで動きます。
 >
 > **ライセンス**：同梱 AI モデル（`mahjong-yolon-best.onnx`）が Ultralytics YOLOv11n 由来のため、**アプリ全体が GNU AGPL-3.0** です。
+
+## v12 の変更
+- アプリの中身は v11 と同じです。毎回同じ署名の鍵で作るようにしたので、次の版からはアンインストールせずに上書きで更新できます（v11 から v12 に変えるときだけ、一度アンインストールが必要です）
 
 ## v11 で直したこと（v10 移植版から）
 - **登録画像の照合が終わらない問題**：1か所調べるたびに画面全体を白黒に変換し直していたのをやめ、縮めた画像で粗く探してから元の大きさで詰める方式にしました（「登録した画像で読む」とハイブリッドが実用的な速さになります）
@@ -37,7 +40,7 @@ mahjong-assist-android/
 ├── THIRD_PARTY_LICENSES.md         # 利用ライブラリ・モデル表記
 ├── HANDOFF_FOR_AI.md               # 次のAI向け引き継ぎ・ビルド手順
 ├── README.md                       # この説明書
-├── VERSION                         # 11
+├── VERSION                         # 12
 ├── build.gradle.kts / settings.gradle.kts / gradle.properties
 ├── gradle/wrapper/gradle-wrapper.properties
 ├── .github/workflows/build-apk.yml # GitHub Actions で APK ビルドする設定
