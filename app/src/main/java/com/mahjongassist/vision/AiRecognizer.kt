@@ -54,6 +54,58 @@ object AiRecognizer {
     fun clearAiCaches() {
         clearAiBandHint()
         TemplateMatcher.clearTemplateCaches()
+        synchronized(lock) { tileMemo = emptyList() }
+    }
+
+    // ---- 前回と変わっていない牌は照合し直さない（ハイブリッドの高速化） ----
+
+    /** 前回の読み取りで、1枚ごとに出した照合の結果。 */
+    private data class TileMemo(
+        val x: Int,
+        val y: Int,
+        val width: Int,
+        val height: Int,
+        val signature: FloatArray,
+        val accepted: Boolean,
+        val code: String,
+        val score: Float,
+    )
+
+    private var tileMemo: List<TileMemo> = emptyList()
+    private var tileMemoKey: String = ""
+
+    /** 牌の見た目の「指紋」（16×16 に縮めた色）。同じ見た目なら、ほぼ同じ値になる。 */
+    private fun tileSignature(screen: Bitmap, tile: DetectedTile): FloatArray? {
+        val x = tile.x.coerceIn(0, screen.width - 1)
+        val y = tile.y.coerceIn(0, screen.height - 1)
+        val w = tile.width.coerceAtMost(screen.width - x)
+        val h = tile.height.coerceAtMost(screen.height - y)
+        if (w < 4 || h < 4) return null
+        val small = Bitmap.createScaledBitmap(Bitmap.createBitmap(screen, x, y, w, h), 16, 16, true)
+        val px = IntArray(256)
+        small.getPixels(px, 0, 16, 0, 0, 16, 16)
+        val out = FloatArray(768)
+        for (i in 0 until 256) {
+            val p = px[i]
+            out[i * 3] = ((p shr 16) and 0xFF).toFloat()
+            out[i * 3 + 1] = ((p shr 8) and 0xFF).toFloat()
+            out[i * 3 + 2] = (p and 0xFF).toFloat()
+        }
+        return out
+    }
+
+    /** 同じ場所・同じ大きさで、見た目もほとんど同じ牌が前回あれば、その結果を返す。 */
+    private fun findMemo(memo: List<TileMemo>, tile: DetectedTile, sig: FloatArray): TileMemo? {
+        for (m in memo) {
+            val dx = abs((m.x + m.width / 2f) - (tile.x + tile.width / 2f))
+            val dy = abs((m.y + m.height / 2f) - (tile.y + tile.height / 2f))
+            if (dx > tile.width * 0.25f || dy > tile.height * 0.25f) continue
+            if (abs(m.width - tile.width) > tile.width * 0.15f || abs(m.height - tile.height) > tile.height * 0.15f) continue
+            var diff = 0f
+            for (i in sig.indices) diff += abs(sig[i] - m.signature[i])
+            if (diff / sig.size < 6f) return m
+        }
+        return null
     }
 
     fun isModelAvailable(context: Context): Boolean = try {
@@ -62,20 +114,110 @@ object AiRecognizer {
         false
     }
 
+    /** 今使っているAIの計算方式（画面に出す用）。 */
+    @Volatile
+    var engineLabel: String = "まだ動かしていません"
+        private set
+
+    private fun threadCount(): Int = min(4, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+
+    private fun createCpuSession(env: OrtEnvironment, model: ByteArray): OrtSession {
+        val opts = OrtSession.SessionOptions().apply {
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            setInterOpNumThreads(1)
+            setIntraOpNumThreads(threadCount())
+        }
+        return env.createSession(model, opts)
+    }
+
+    /** スマホのCPU向けの速い計算方式（XNNPACK）。使えない端末では null。 */
+    private fun createXnnpackSession(env: OrtEnvironment, model: ByteArray): OrtSession? = try {
+        val opts = OrtSession.SessionOptions().apply {
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            // XNNPACK は自分のスレッドで計算するので、ONNX Runtime 側は1つにする（公式の推奨設定）
+            setInterOpNumThreads(1)
+            setIntraOpNumThreads(1)
+            addConfigEntry("session.intra_op.allow_spinning", "0")
+            addXnnpack(mapOf("intra_op_num_threads" to threadCount().toString()))
+        }
+        env.createSession(model, opts)
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** 確認用の入力（毎回同じ模様）。 */
+    private fun checkInput(): FloatArray {
+        val area = INPUT_SIZE * INPUT_SIZE
+        val data = FloatArray(3 * area)
+        for (i in 0 until area) {
+            val x = i % INPUT_SIZE
+            val y = i / INPUT_SIZE
+            data[i] = (0.5f + 0.5f * kotlin.math.sin(x * 0.11f + y * 0.03f)).coerceIn(0f, 1f)
+            data[area + i] = (0.5f + 0.5f * kotlin.math.cos(y * 0.07f - x * 0.02f)).coerceIn(0f, 1f)
+            data[2 * area + i] = ((x xor y) and 0xFF) / 255f
+        }
+        return data
+    }
+
+    private fun runRaw(env: OrtEnvironment, session: OrtSession, input: FloatArray): Array<FloatArray> {
+        val shape = longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
+        return OnnxTensor.createTensor(env, FloatBuffer.wrap(input), shape).use { tensor ->
+            session.run(mapOf(session.inputNames.first() to tensor)).use { result ->
+                @Suppress("UNCHECKED_CAST")
+                (result[0].value as Array<Array<FloatArray>>)[0]
+            }
+        }
+    }
+
+    /** 2つの方式の出力が同じか（精度が下がらないか）。 */
+    private fun sameOutput(a: Array<FloatArray>, b: Array<FloatArray>): Boolean {
+        if (a.size != b.size) return false
+        for (r in a.indices) {
+            if (a[r].size != b[r].size) return false
+            val limit = if (r < 4) 1.0f else 0.01f // 枠の位置は1px、牌の確信度は0.01まで
+            for (c in a[r].indices) if (abs(a[r][c] - b[r][c]) > limit) return false
+        }
+        return true
+    }
+
+    private fun timeMs(block: () -> Unit): Long {
+        val t0 = System.nanoTime()
+        block()
+        return (System.nanoTime() - t0) / 1_000_000
+    }
+
     private fun ensureSession(context: Context): Pair<OrtEnvironment, OrtSession> {
         synchronized(lock) {
             val env = ortEnv ?: OrtEnvironment.getEnvironment().also { ortEnv = it }
             ortSession?.let { return env to it }
             val modelBytes = context.assets.open(DEFAULT_MODEL_ASSET).use { it.readBytes() }
-            val opts = OrtSession.SessionOptions().apply {
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                setInterOpNumThreads(1)
-                setIntraOpNumThreads(min(4, Runtime.getRuntime().availableProcessors().coerceAtLeast(1)))
+            val cpu = createCpuSession(env, modelBytes)
+            var chosen = cpu
+            engineLabel = "ふつうの方式"
+            // 速い方式が使えたら、同じ入力で結果が同じか・本当に速いかを確かめてから使う
+            val xnn = createXnnpackSession(env, modelBytes)
+            if (xnn != null) {
+                try {
+                    val input = checkInput()
+                    val outCpu = runRaw(env, cpu, input)
+                    val outXnn = runRaw(env, xnn, input)
+                    if (sameOutput(outCpu, outXnn)) {
+                        val tCpu = min(timeMs { runRaw(env, cpu, input) }, timeMs { runRaw(env, cpu, input) })
+                        val tXnn = min(timeMs { runRaw(env, xnn, input) }, timeMs { runRaw(env, xnn, input) })
+                        if (tXnn < tCpu * 0.9f) {
+                            chosen = xnn
+                            engineLabel = "速い方式（XNNPACK）"
+                        }
+                    }
+                } catch (_: Throwable) {
+                    // うまく動かなければ、ふつうの方式のまま
+                }
+                if (chosen !== xnn) runCatching { xnn.close() }
             }
-            val session = env.createSession(modelBytes, opts)
-            inputName = session.inputNames.first()
-            ortSession = session
-            return env to session
+            if (chosen !== cpu) runCatching { cpu.close() }
+            inputName = chosen.inputNames.first()
+            ortSession = chosen
+            return env to chosen
         }
     }
 
@@ -494,7 +636,20 @@ object AiRecognizer {
         val scales = if (ratio in 0.92f..1.08f) listOf(1.0f) else listOf(ratio, 1.0f)
         val scaledSets = scales.map { TemplateMatcher.getScaledTemplates(templatesDir, it) }
 
+        // 登録画像や読み取り方が変わったら、前回の結果は使わない
+        val tplIdentity = baseTpls.entries.joinToString(",") { "${it.key}:${System.identityHashCode(it.value)}" }
+        val memoKey = "${templatesDir.absolutePath}#${TemplateMatcher.cacheGeneration}#${screen.width}x${screen.height}#$templateThreshold#$tplIdentity"
+        val oldMemo = synchronized(lock) { if (tileMemoKey == memoKey) tileMemo else emptyList() }
+        val newMemo = mutableListOf<TileMemo>()
+
         val refined = ai.tiles.map { tile ->
+            val sig = tileSignature(screen, tile)
+            if (sig != null) {
+                findMemo(oldMemo, tile, sig)?.let { m ->
+                    newMemo.add(m.copy(x = tile.x, y = tile.y, width = tile.width, height = tile.height))
+                    return@map if (m.accepted) tile.copy(code = m.code, score = m.score) else tile
+                }
+            }
             val px = max(6, (tile.width * 0.22f).toInt())
             val pyTop = max(12, (tile.height * 0.75f).toInt())
             val pyBot = max(8, (tile.height * 0.30f).toInt())
@@ -548,12 +703,20 @@ object AiRecognizer {
 
             val accept = bestScore >= templateThreshold ||
                 (tile.score < HYBRID_LOW_AI_CONF && bestScore >= HYBRID_LOW_AI_TEMPLATE_THRESHOLD)
-            if (bestCode != null && accept) {
-                tile.copy(code = bestCode, score = bestScore)
+            val accepted = bestCode != null && accept
+            if (sig != null) {
+                newMemo.add(TileMemo(tile.x, tile.y, tile.width, tile.height, sig, accepted, bestCode ?: tile.code, bestScore))
+            }
+            if (accepted) {
+                tile.copy(code = bestCode!!, score = bestScore)
             } else {
                 tile
             }
         }.toMutableList()
+        synchronized(lock) {
+            tileMemo = newMemo
+            tileMemoKey = memoKey
+        }
 
         // 大きく欠落したときは横帯に絞ってテンプレート照合へフォールバック
         val needsStripFallback = baseTpls.size >= 10 && refined.size >= 2 && (

@@ -504,7 +504,7 @@ class AssistForegroundService : Service() {
                 }
             }
             val sec = (SystemClock.elapsedRealtime() - startedAt) / 1000f
-            notes.add("※読み取りにかかった時間：${"%.1f".format(sec)}秒（読めた牌：${reading.tiles.size}枚）")
+            notes.add("※読み取りにかかった時間：${"%.1f".format(sec)}秒（読めた牌：${reading.tiles.size}枚、AIの計算：${AiRecognizer.engineLabel}）")
             lastReadingNotes = notes
 
             val slots = reading.tiles.map { t ->

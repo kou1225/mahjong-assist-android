@@ -29,7 +29,13 @@ object TemplateMatcher {
     private var lastGoodScale: Float = 1.0f
     private val lastHandBand = ConcurrentHashMap<String, Pair<Int, Int>>()
 
+    /** 登録画像が変わるたびに1つ増える番号（前回の照合結果を使ってよいかの目印）。 */
+    @Volatile
+    var cacheGeneration: Int = 0
+        private set
+
     fun clearTemplateCaches() {
+        cacheGeneration++
         bitmapCache.clear()
         scaledTplCache.clear()
         lastHandBand.clear()
