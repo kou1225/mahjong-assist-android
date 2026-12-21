@@ -2,13 +2,10 @@ package com.mahjongassist.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.app.AlertDialog
 import android.os.Bundle
-import android.view.View
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.ImageView
-import android.widget.Spinner
+import android.widget.GridView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,9 +30,11 @@ import java.io.File
 class TileRegisterActivity : AppCompatActivity() {
     private lateinit var profileStore: GameProfileStore
     private lateinit var ivScreen: ZoomSelectImageView
-    private lateinit var ivPreview: ImageView
-    private lateinit var spinnerItem: Spinner
+    private lateinit var gridItems: GridView
+    private lateinit var itemsAdapter: RegisteredItemsAdapter
     private lateinit var tvItemInfo: TextView
+    private lateinit var tvCount: TextView
+    private var selectedPos = 0
 
     private val items: List<Pair<String, String>> =
         Tiles.ALL_TILES.map { it.code to it.label } + CallAdvisor.CALL_BUTTON_ITEMS
@@ -67,9 +66,9 @@ class TileRegisterActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvRegGame).text = "牌の画像を登録する（${profile.name}）"
 
         ivScreen = findViewById(R.id.ivRegScreen)
-        ivPreview = findViewById(R.id.ivRegPreview)
-        spinnerItem = findViewById(R.id.spinnerRegItem)
+        gridItems = findViewById(R.id.gvRegItems)
         tvItemInfo = findViewById(R.id.tvRegItemInfo)
+        tvCount = findViewById(R.id.tvRegCount)
 
         // 開いた瞬間の画面はこのアプリ自身なので、その前に見えていたゲーム画面を使う
         captured = AssistForegroundService.instance?.getLastGameFrame()
@@ -79,15 +78,16 @@ class TileRegisterActivity : AppCompatActivity() {
             Toast.makeText(this, "ゲーム画面がまだないので、「写真・ファイルから画像を選ぶ」でゲームのスクリーンショットを選べます。", Toast.LENGTH_LONG).show()
         }
 
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, items.map { it.second })
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        spinnerItem.adapter = adapter
-        spinnerItem.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                refreshPreview()
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        // 登録できるもの全部を、登録した画像つきの一覧で見せる（押すと選べる）
+        itemsAdapter = RegisteredItemsAdapter(this, items.map { (code, label) -> code to shortName(label) })
+        itemsAdapter.templatesDir = profile.templatesDir
+        gridItems.adapter = itemsAdapter
+        gridItems.setOnItemClickListener { _, _, pos, _ ->
+            selectedPos = pos
+            itemsAdapter.selectedIndex = pos
+            refreshPreview()
         }
+        refreshPreview()
 
         findViewById<Button>(R.id.btnRegPickImage).setOnClickListener { pickImage.launch(ImagePick.MIME) }
 
@@ -96,19 +96,30 @@ class TileRegisterActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnRegAutoBatch).setOnClickListener { runAutoBatchRegister() }
     }
 
-    private fun currentCode(): String = items[spinnerItem.selectedItemPosition.coerceIn(items.indices)].first
+    private fun currentCode(): String = items[selectedPos.coerceIn(items.indices)].first
 
+    private fun currentLabel(): String = items[selectedPos.coerceIn(items.indices)].second
+
+    /** 一覧に出す短い名前（例：「一萬（1マン）」→「一萬」、「【鳴きボタン】ポン」→「ポン」）。 */
+    private fun shortName(label: String): String =
+        label.substringAfter("】").substringBefore("（")
+
+    /** 選んでいる種類と登録の状態、登録済みの数を出し直す。 */
     private fun refreshPreview() {
         val profile = profileStore.getCurrent()
         val file = File(profile.templatesDir, "${currentCode()}.png")
-        if (file.isFile) {
-            val bmp = BitmapFactory.decodeFile(file.absolutePath)
-            ivPreview.setImageBitmap(bmp)
-            tvItemInfo.text = if (bmp != null) "登録済み（${bmp.width}×${bmp.height}px）" else "登録済み"
+        val state = if (file.isFile) {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, o)
+            "登録済み（${o.outWidth}×${o.outHeight}px）。囲んで「保存」で登録し直せます。"
         } else {
-            ivPreview.setImageDrawable(null)
-            tvItemInfo.text = "未登録"
+            "未登録。画像の中で囲んで「保存」を押すと登録されます。"
         }
+        tvItemInfo.text = "選んでいる種類：${currentLabel()} … $state"
+        val tileCount = Tiles.ALL_TILES.count { File(profile.templatesDir, "${it.code}.png").isFile }
+        val btnCount = CallAdvisor.CALL_BUTTON_ITEMS.count { (code, _) -> File(profile.templatesDir, "$code.png").isFile }
+        tvCount.text = "登録した画像の一覧（牌：$tileCount/${Tiles.ALL_TILES.size}種、ボタン：$btnCount/${CallAdvisor.CALL_BUTTON_ITEMS.size}種）"
+        itemsAdapter.refresh()
     }
 
     private fun saveSelected() {
@@ -130,19 +141,28 @@ class TileRegisterActivity : AppCompatActivity() {
         TemplateMatcher.clearTemplateCaches()
         AssistForegroundService.instance?.updateStatusInfo()
         refreshPreview()
-        Toast.makeText(this, "保存しました。", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "「${currentLabel()}」の画像を保存しました。", Toast.LENGTH_SHORT).show()
     }
 
     private fun deleteSelected() {
         val profile = profileStore.getCurrent()
         val file = File(profile.templatesDir, "${currentCode()}.png")
-        if (file.isFile) {
-            file.delete()
-            TemplateMatcher.clearTemplateCaches()
-            AssistForegroundService.instance?.updateStatusInfo()
-            refreshPreview()
-            Toast.makeText(this, "削除しました。", Toast.LENGTH_SHORT).show()
+        if (!file.isFile) {
+            Toast.makeText(this, "「${currentLabel()}」はまだ登録されていません。", Toast.LENGTH_SHORT).show()
+            return
         }
+        AlertDialog.Builder(this)
+            .setTitle("登録した画像を消す")
+            .setMessage("「${currentLabel()}」の登録した画像を消しますか？\n消したあとは、もう一度囲んで登録し直せます。")
+            .setPositiveButton("消す") { _, _ ->
+                file.delete()
+                TemplateMatcher.clearTemplateCaches()
+                AssistForegroundService.instance?.updateStatusInfo()
+                refreshPreview()
+                Toast.makeText(this, "消しました。", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("やめる", null)
+            .show()
     }
 
     private fun runAutoBatchRegister() {

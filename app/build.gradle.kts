@@ -11,8 +11,8 @@ android {
         applicationId = "com.mahjongassist"
         minSdk = 29
         targetSdk = 35
-        versionCode = 13
-        versionName = "13.0-android"
+        versionCode = 14
+        versionName = "14.0-android"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

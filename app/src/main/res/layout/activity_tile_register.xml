@@ -19,7 +19,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:text="下の画像から牌（またはポン・チー・カン・リーチ・ロンボタン）を指で囲み、種類を選んで保存してください。2本指で広げると拡大、2本指で動かすと移動、2回タップで元に戻ります。"
+        android:text="下の一覧で種類を選び、画像の中の牌（またはボタン）を指で囲んで「保存」を押してください。画像は2本指で広げると拡大、2本指で動かすと移動、2回タップで元に戻ります。"
         android:textColor="@color/text_sub"
         android:textSize="12sp" />
 
@@ -52,39 +52,37 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:background="@color/bg_card"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:padding="8dp">
+        android:orientation="vertical"
+        android:padding="6dp">
 
-        <ImageView
-            android:id="@+id/ivRegPreview"
-            android:layout_width="48dp"
-            android:layout_height="64dp"
-            android:background="#EEEEEE"
-            android:contentDescription="登録済み画像プレビュー"
-            android:scaleType="fitCenter" />
-
-        <LinearLayout
-            android:layout_width="0dp"
+        <TextView
+            android:id="@+id/tvRegCount"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:text="登録した画像の一覧"
+            android:textColor="@color/text_main"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
-            <Spinner
-                android:id="@+id/spinnerRegItem"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content" />
+        <TextView
+            android:id="@+id/tvRegItemInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="下の一覧から、登録したい牌・ボタンを押して選んでください。"
+            android:textColor="@color/text_sub"
+            android:textSize="11sp" />
 
-            <TextView
-                android:id="@+id/tvRegItemInfo"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:text="未登録"
-                android:textColor="@color/text_sub"
-                android:textSize="11sp" />
-        </LinearLayout>
+        <GridView
+            android:id="@+id/gvRegItems"
+            android:layout_width="match_parent"
+            android:layout_height="230dp"
+            android:layout_marginTop="4dp"
+            android:columnWidth="54dp"
+            android:horizontalSpacing="4dp"
+            android:numColumns="auto_fit"
+            android:stretchMode="columnWidth"
+            android:verticalSpacing="4dp" />
     </LinearLayout>
 
     <LinearLayout
