@@ -156,10 +156,10 @@ class AssistForegroundService : Service() {
                 if (data != null && resultCode != 0) {
                     val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                     val projection = mpm.getMediaProjection(resultCode, data)
+                    overlayManager.enabled = true
                     captureManager.start(projection) {
-                        stopAutoScan()
-                        overlayManager.hideAll()
-                        _uiState.value = _uiState.value.copy(isCapturing = false)
+                        // 画面の共有が止められた（ステータスバーの「共有を停止」など）
+                        stopEverything()
                     }
                     synchronized(gameFrames) { gameFrames.clear() }
                     _uiState.value = _uiState.value.copy(isCapturing = true)
@@ -168,13 +168,7 @@ class AssistForegroundService : Service() {
             }
             ACTION_SCAN_FROM_NOTIFICATION -> scanFromNotification()
             ACTION_TOGGLE_AUTO_SCAN -> setAutoScanEnabled(!_uiState.value.autoScanEnabled)
-            ACTION_STOP -> {
-                stopAutoScan()
-                overlayManager.hideAll()
-                captureManager.stop()
-                _uiState.value = _uiState.value.copy(isCapturing = false)
-                stopSelf()
-            }
+            ACTION_STOP -> stopEverything()
         }
         return START_NOT_STICKY
     }
@@ -812,9 +806,39 @@ class AssistForegroundService : Service() {
         )
     }
 
-    override fun onDestroy() {
+    /**
+     * 取り込みを止めて、重ね表示（赤枠・案内）を必ず消し、サービスも終わらせる。
+     * 「画面取り込みを停止」・通知の「停止」・画面の共有を止めたとき・アプリを閉じたときに使う。
+     */
+    private fun stopEverything() {
+        // 先に重ね表示を出せなくしてから消す（読み取り中の結果が後から枠を出さないように）
+        overlayManager.enabled = false
+        scanGeneration.incrementAndGet()
         stopAutoScan()
         scanJob?.cancel()
+        notificationScanJob?.cancel()
+        overlayManager.hideAll()
+        overlayManager.destroy()
+        captureManager.stop()
+        lastDiscardRect = null
+        lastCallRects = emptyList()
+        _uiState.value = _uiState.value.copy(isCapturing = false)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    /** 最近使ったアプリの一覧からアプリを閉じたときも、すべて止めて枠を消す。 */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        stopEverything()
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        overlayManager.enabled = false
+        scanGeneration.incrementAndGet()
+        stopAutoScan()
+        scanJob?.cancel()
+        notificationScanJob?.cancel()
         scope.cancel()
         overlayManager.destroy()
         captureManager.stop()

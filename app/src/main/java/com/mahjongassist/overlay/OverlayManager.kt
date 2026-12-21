@@ -37,6 +37,13 @@ class OverlayManager(private val context: Context) {
     private var bannerTitle: TextView? = null
     private var bannerSub: TextView? = null
 
+    /**
+     * false の間は枠や案内を出さない。取り込みを止めた後に、読み取りの途中だった結果が
+     * 遅れて届いて枠を出し直してしまう（止めたのに赤枠が残る）のを防ぐ。
+     */
+    @Volatile
+    var enabled: Boolean = true
+
     fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
 
     private fun baseOverlayFlags(): Int =
@@ -112,7 +119,9 @@ class OverlayManager(private val context: Context) {
     }
 
     fun showFrames(discardRect: Rect?, extraItems: List<OverlayFrameView.ColoredRect>) {
+        if (!enabled) return
         mainHandler.post {
+            if (!enabled) return@post
             val all = mutableListOf<OverlayFrameView.ColoredRect>()
             discardRect?.let { all.add(OverlayFrameView.ColoredRect(it, COLOR_DISCARD)) }
             all.addAll(extraItems)
@@ -125,7 +134,9 @@ class OverlayManager(private val context: Context) {
     }
 
     fun showBanner(titleText: CharSequence, subtitle: String, accentColor: Int, emphasized: Boolean) {
+        if (!enabled) return
         mainHandler.post {
+            if (!enabled) return@post
             val (layout, tvTitle, tvSub) = ensureBannerView() ?: return@post
             val bg = GradientDrawable().apply {
                 setColor(BANNER_BG)
@@ -159,6 +170,7 @@ class OverlayManager(private val context: Context) {
     }
 
     fun destroy() {
+        enabled = false
         mainHandler.post {
             frameView?.let { runCatching { wm.removeView(it) } }
             bannerLayout?.let { runCatching { wm.removeView(it) } }

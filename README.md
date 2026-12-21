@@ -1,4 +1,4 @@
-# 麻雀アシスト Android版（オフライン練習用・v14）
+# 麻雀アシスト Android版（オフライン練習用・v15）
 
 Windows PC版 **v10**（`mahjong-assist-pc-v10-source.zip`）の機能を、そのまま **Android（Kotlin）** 向けに移植したソースコード一式です。
 
@@ -7,6 +7,9 @@ Windows PC版 **v10**（`mahjong-assist-pc-v10-source.zip`）の機能を、そ�
 > **通信なし**：`AndroidManifest.xml` に **`INTERNET` 権限を一切宣言していません**。すべて端末の中だけで動きます。
 >
 > **ライセンス**：同梱 AI モデル（`mahjong-yolon-best.onnx`）が Ultralytics YOLOv11n 由来のため、**アプリ全体が GNU AGPL-3.0** です。
+
+## v15 の変更
+- **止めたのに赤枠が残る問題**：止めたときに読み取りの途中だった結果が、あとから枠を出し直していました。「画面取り込みを停止」・通知の「停止」・画面の共有を止めたとき・最近使ったアプリの一覧からアプリを閉じたときは、枠と案内を必ず消して、すべて止めるようにしました
 
 ## v14 の変更
 - **登録した画像の一覧**：「牌の画像を登録する」で、牌37種とボタン5種を、登録した画像つきの一覧で見られるようにしました。登録済みは緑の枠、未登録は灰色です。一覧を押して種類を選び、囲んで「保存」で登録（やり直し）、「削除」で消せます（消す前に確認します）
@@ -51,7 +54,7 @@ mahjong-assist-android/
 ├── THIRD_PARTY_LICENSES.md         # 利用ライブラリ・モデル表記
 ├── HANDOFF_FOR_AI.md               # 次のAI向け引き継ぎ・ビルド手順
 ├── README.md                       # この説明書
-├── VERSION                         # 14
+├── VERSION                         # 15
 ├── build.gradle.kts / settings.gradle.kts / gradle.properties
 ├── gradle/wrapper/gradle-wrapper.properties
 ├── .github/workflows/build-apk.yml # GitHub Actions で APK ビルドする設定
