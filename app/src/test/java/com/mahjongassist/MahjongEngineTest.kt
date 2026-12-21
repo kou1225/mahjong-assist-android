@@ -84,4 +84,22 @@ class MahjongEngineTest {
         // v10: 4+5 のありえない組み合わせは切り落とさない
         assertFalse(AiRecognizer.isPlausibleMeldSplit(leftLen = 4, rightLen = 5, gap = 75f, refW = 48f))
     }
+
+    @Test
+    fun testV16MeldSplitWithMissedSidewaysTile() {
+        // 鳴いたあと自分の番：手牌11枚＋（横向きの1枚を読み落として）鳴いた牌が2枚だけ見える → 外す
+        assertTrue(AiRecognizer.isPlausibleMeldSplit(leftLen = 11, rightLen = 2, gap = 75f, refW = 48f))
+        assertTrue(AiRecognizer.isPlausibleMeldSplit(leftLen = 11, rightLen = 1, gap = 75f, refW = 48f))
+        assertTrue(AiRecognizer.isPlausibleMeldSplit(leftLen = 8, rightLen = 2, gap = 75f, refW = 48f))
+        assertTrue(AiRecognizer.isPlausibleMeldSplit(leftLen = 5, rightLen = 2, gap = 75f, refW = 48f))
+        assertTrue(AiRecognizer.isPlausibleMeldSplit(leftLen = 2, rightLen = 1, gap = 75f, refW = 48f))
+        // 左が13枚で右に1枚：ツモった牌なので手牌に残す（14枚）
+        assertFalse(AiRecognizer.isPlausibleMeldSplit(leftLen = 13, rightLen = 1, gap = 75f, refW = 48f))
+        // すき間が小さいときは、今までどおり分けない
+        assertFalse(AiRecognizer.isPlausibleMeldSplit(leftLen = 11, rightLen = 2, gap = 40f, refW = 48f))
+        // 今までどおりの判定は変わらない
+        assertTrue(AiRecognizer.isPlausibleMeldSplit(leftLen = 13, rightLen = 3, gap = 75f, refW = 48f))
+        assertTrue(AiRecognizer.isPlausibleMeldSplit(leftLen = 11, rightLen = 3, gap = 75f, refW = 48f))
+        assertFalse(AiRecognizer.isPlausibleMeldSplit(leftLen = 4, rightLen = 2, gap = 75f, refW = 48f))
+    }
 }

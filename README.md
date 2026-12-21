@@ -1,4 +1,4 @@
-# 麻雀アシスト Android版（オフライン練習用・v15）
+# 麻雀アシスト Android版（オフライン練習用・v16）
 
 Windows PC版 **v10**（`mahjong-assist-pc-v10-source.zip`）の機能を、そのまま **Android（Kotlin）** 向けに移植したソースコード一式です。
 
@@ -7,6 +7,10 @@ Windows PC版 **v10**（`mahjong-assist-pc-v10-source.zip`）の機能を、そ�
 > **通信なし**：`AndroidManifest.xml` に **`INTERNET` 権限を一切宣言していません**。すべて端末の中だけで動きます。
 >
 > **ライセンス**：同梱 AI モデル（`mahjong-yolon-best.onnx`）が Ultralytics YOLOv11n 由来のため、**アプリ全体が GNU AGPL-3.0** です。
+
+## v16 の変更
+- **鳴いたあとに赤枠が出ない問題**：鳴いた牌の1枚は横向きなので読み落としやすく、右に1〜2枚しか見えないと鳴いた牌として外せず、手牌が13枚と数えられていました。左の手牌が鳴いたあとの自分の番の枚数（11・8・5・2枚）なら、離れた1〜2枚も鳴いた牌として外すようにしました
+- 左が13枚で右に1枚だけ離れている牌は、ツモった牌として手牌に残します（14枚）
 
 ## v15 の変更
 - **速さ（ハイブリッド）**：前回と同じ場所・同じ見た目の牌は、登録画像との照合をやり直さず前回の結果を使います。見た目が変わった牌だけ照合し直すので、精度は変わりません
@@ -56,7 +60,7 @@ mahjong-assist-android/
 ├── THIRD_PARTY_LICENSES.md         # 利用ライブラリ・モデル表記
 ├── HANDOFF_FOR_AI.md               # 次のAI向け引き継ぎ・ビルド手順
 ├── README.md                       # この説明書
-├── VERSION                         # 15
+├── VERSION                         # 16
 ├── build.gradle.kts / settings.gradle.kts / gradle.properties
 ├── gradle/wrapper/gradle-wrapper.properties
 ├── .github/workflows/build-apk.yml # GitHub Actions で APK ビルドする設定

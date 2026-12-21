@@ -29,6 +29,9 @@ object AiRecognizer {
     const val HYBRID_LOW_AI_CONF = 0.60f
     const val HYBRID_LOW_AI_TEMPLATE_THRESHOLD = 0.78f
     const val HYBRID_GAP_MIN_THRESHOLD = 0.80f
+
+    /** 鳴いたあと、自分の番の手牌の枚数（鳴いた組が1〜4組）。 */
+    private val AFTER_CALL_OWN_TURN_COUNTS = setOf(11, 8, 5, 2)
     private const val INPUT_SIZE = 640
 
     private val CLASS_NAMES = arrayOf(
@@ -231,7 +234,12 @@ object AiRecognizer {
         refW: Float,
     ): Boolean {
         if (gap <= refW * 1.35f) return false
+        // v16：左が13枚で右に1枚だけ離れているのは、ツモった牌（手牌に残す）
+        if (leftLen == 13 && rightLen == 1) return false
         if (leftLen >= 13) return true
+        // v16：鳴いた牌の1枚は横向きなので読み落としやすく、右に1〜2枚しか見えないことがある。
+        // 左の手牌が鳴いたあとの自分の番の枚数（11・8・5・2枚）なら、離れた1〜2枚も鳴いた牌として外す
+        if (rightLen in 1..2 && leftLen in AFTER_CALL_OWN_TURN_COUNTS) return true
         for (full in intArrayOf(13, 14)) {
             val diff = full - leftLen
             if (diff > 0 && diff % 3 == 0) {
