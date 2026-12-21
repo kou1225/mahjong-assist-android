@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">麻雀アシスト（オフライン練習用）</string>
+    <string name="warning_offline">※ オフライン・CPU対戦の練習専用です。オンライン対人戦では使わないでください。</string>
+    <string name="title_region_selector">読み取り範囲を設定</string>
+    <string name="title_tile_register">牌の画像を登録する</string>
+    <string name="notif_channel_name">麻雀アシスト（画面読み取り）</string>
+    <string name="notif_title">麻雀アシスト 実行中</string>
+    <string name="notif_text">オフライン練習画面の読み取りを行っています</string>
+    <string name="btn_grant_overlay">重ね表示を許可</string>
+    <string name="btn_start_capture">画面取り込みを開始</string>
+    <string name="btn_stop_capture">画面取り込みを停止</string>
+    <string name="btn_scan_now">読み取って計算</string>
+    <string name="btn_hide_overlay">枠・案内を消す</string>
+    <string name="btn_reset">リセット（再起動）</string>
+    <string name="btn_region">読み取り範囲を設定</string>
+    <string name="btn_register">牌の画像を登録する</string>
+    <string name="btn_add_game">追加</string>
+    <string name="btn_rename_game">名前変更</string>
+    <string name="btn_delete_game">削除</string>
+    <string name="btn_add_slot">牌を1枚追加</string>
+    <string name="btn_recalc">直した手牌で再計算</string>
+    <string name="mode_hybrid">ハイブリッド（AI＋登録画像）</string>
+    <string name="mode_ai">AIで読む（登録なし）</string>
+    <string name="mode_template">登録した画像で読む</string>
+    <string name="label_auto_scan">自動で読み込む（約0.5秒ごと）</string>
+    <string name="label_auto_register">未登録の牌を自動登録（AI・ハイブリッド時／上書きなし）</string>
+    <string name="label_call_assist">鳴きの補助（ポン・チー・カン）</string>
+</resources>

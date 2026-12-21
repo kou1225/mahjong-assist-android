@@ -1,0 +1,160 @@
+package com.mahjongassist.overlay
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/**
+ * ⑤ クリック透過・最前面の重ね表示（枠＋半透明の鳴き／リーチ／ロン案内バナー）。
+ */
+class OverlayManager(private val context: Context) {
+    companion object {
+        const val COLOR_DISCARD = 0xFFFF0000.toInt() // 赤：切る牌
+        const val COLOR_PON = 0xFF1C71D8.toInt()     // 青：ポン
+        const val COLOR_CHI = 0xFF26A269.toInt()     // 緑：チー
+        const val COLOR_KAN = 0xFFFF2E93.toInt()     // ピンク：カン
+        const val COLOR_RIICHI = 0xFFE66100.toInt()  // オレンジ：リーチ／ロン
+        const val COLOR_SKIP = 0xFFE01B24.toInt()    // 赤：スルー
+        const val BANNER_BG = 0xE01C2430.toInt()
+    }
+
+    private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var frameView: OverlayFrameView? = null
+    private var bannerLayout: LinearLayout? = null
+    private var bannerTitle: TextView? = null
+    private var bannerSub: TextView? = null
+
+    fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
+
+    private fun baseOverlayFlags(): Int =
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+
+    private fun ensureFrameView(): OverlayFrameView? {
+        if (!canDrawOverlays()) return null
+        frameView?.let { return it }
+        val view = OverlayFrameView(context)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            baseOverlayFlags(),
+            PixelFormat.TRANSLUCENT,
+        )
+        wm.addView(view, params)
+        frameView = view
+        return view
+    }
+
+    private fun ensureBannerView(): Triple<LinearLayout, TextView, TextView>? {
+        if (!canDrawOverlays()) return null
+        val existing = bannerLayout
+        if (existing != null && bannerTitle != null && bannerSub != null) {
+            return Triple(existing, bannerTitle!!, bannerSub!!)
+        }
+        val layout = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 14, 24, 14)
+            visibility = View.GONE
+        }
+        val title = TextView(context).apply {
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            paint.isFakeBoldText = true
+        }
+        val sub = TextView(context).apply {
+            setTextColor(0xFFD8E2EE.toInt())
+            textSize = 12f
+        }
+        layout.addView(title)
+        layout.addView(sub)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            baseOverlayFlags(),
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = 48
+        }
+        wm.addView(layout, params)
+        bannerLayout = layout
+        bannerTitle = title
+        bannerSub = sub
+        return Triple(layout, title, sub)
+    }
+
+    fun showFrames(discardRect: Rect?, extraItems: List<OverlayFrameView.ColoredRect>) {
+        mainHandler.post {
+            val all = mutableListOf<OverlayFrameView.ColoredRect>()
+            discardRect?.let { all.add(OverlayFrameView.ColoredRect(it, COLOR_DISCARD)) }
+            all.addAll(extraItems)
+            if (all.isEmpty()) {
+                frameView?.clear()
+                return@post
+            }
+            ensureFrameView()?.setRects(all)
+        }
+    }
+
+    fun showBanner(titleText: CharSequence, subtitle: String, accentColor: Int, emphasized: Boolean) {
+        mainHandler.post {
+            val (layout, tvTitle, tvSub) = ensureBannerView() ?: return@post
+            val bg = GradientDrawable().apply {
+                setColor(BANNER_BG)
+                cornerRadius = 14f
+                setStroke(if (emphasized) 8 else 4, accentColor)
+            }
+            layout.background = bg
+            tvTitle.text = titleText
+            tvTitle.textSize = if (emphasized) 17f else 14f
+            if (subtitle.isNotBlank()) {
+                tvSub.text = subtitle
+                tvSub.visibility = View.VISIBLE
+            } else {
+                tvSub.visibility = View.GONE
+            }
+            layout.visibility = View.VISIBLE
+        }
+    }
+
+    fun hideBanner() {
+        mainHandler.post {
+            bannerLayout?.visibility = View.GONE
+        }
+    }
+
+    fun hideAll() {
+        mainHandler.post {
+            frameView?.clear()
+            bannerLayout?.visibility = View.GONE
+        }
+    }
+
+    fun destroy() {
+        mainHandler.post {
+            frameView?.let { runCatching { wm.removeView(it) } }
+            bannerLayout?.let { runCatching { wm.removeView(it) } }
+            frameView = null
+            bannerLayout = null
+            bannerTitle = null
+            bannerSub = null
+        }
+    }
+}

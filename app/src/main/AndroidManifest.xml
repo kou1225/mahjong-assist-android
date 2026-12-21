@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- オフライン専用：INTERNET 権限は一切宣言しません -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher_mahjong"
+        android:label="@string/app_name"
+        android:roundIcon="@drawable/ic_launcher_mahjong"
+        android:supportsRtl="false"
+        android:theme="@style/Theme.MahjongAssist">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:screenOrientation="unspecified">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ui.RegionSelectorActivity"
+            android:exported="false"
+            android:label="@string/title_region_selector"
+            android:theme="@style/Theme.MahjongAssist.Fullscreen" />
+
+        <activity
+            android:name=".ui.TileRegisterActivity"
+            android:exported="false"
+            android:label="@string/title_tile_register" />
+
+        <service
+            android:name=".service.AssistForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+    </application>
+</manifest>

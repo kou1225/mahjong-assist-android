@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#1B5E3A</color>
+    <color name="primary_dark">#14462B</color>
+    <color name="accent">#1C71D8</color>
+    <color name="bg_window">#F4F5F7</color>
+    <color name="bg_card">#FFFFFF</color>
+    <color name="text_main">#1F2328</color>
+    <color name="text_sub">#4A4A4A</color>
+    <color name="text_warning">#C01C28</color>
+    <color name="color_discard">#D00000</color>
+    <color name="color_pon">#1C71D8</color>
+    <color name="color_chi">#26A269</color>
+    <color name="color_kan">#E61980</color>
+    <color name="color_riichi">#E66100</color>
+    <color name="banner_bg">#1C2430</color>
+    <color name="divider">#D8DDE3</color>
+</resources>

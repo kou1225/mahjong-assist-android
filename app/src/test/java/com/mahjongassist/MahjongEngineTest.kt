@@ -1,0 +1,87 @@
+package com.mahjongassist
+
+import com.mahjongassist.engine.CallAdvisor
+import com.mahjongassist.engine.DiscardCalculator
+import com.mahjongassist.engine.ShantenCalculator
+import com.mahjongassist.engine.TargetYaku
+import com.mahjongassist.model.Tiles
+import com.mahjongassist.vision.AiRecognizer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * JVM単体テスト（Kotlin版コアエンジン・v10 鳴き分離ロジック）。
+ */
+class MahjongEngineTest {
+    @Test
+    fun testShantenRegularTenpaiAndAgari() {
+        val agari = Tiles.codesTo34Array("1m 2m 3m 4p 5p 6p 7s 8s 9s 2m 2m 5z 5z 5z".split(" "))
+        assertEquals(-1, ShantenCalculator.calculateShanten(agari))
+
+        val tenpai13 = Tiles.codesTo34Array("1m 2m 3m 4p 5p 6p 7s 8s 9s 2m 2m 2p 3p".split(" "))
+        assertEquals(0, ShantenCalculator.calculateShanten(tenpai13))
+    }
+
+    @Test
+    fun testChiitoiAndKokushi() {
+        val chiitoiAgari = Tiles.codesTo34Array("1m 1m 3m 3m 2p 2p 4p 4p 5s 5s 7s 7s 1z 1z".split(" "))
+        assertEquals(-1, ShantenCalculator.calculateChiitoitsuShanten(chiitoiAgari))
+
+        val kokushiTenpai = Tiles.codesTo34Array("1m 9m 1p 9p 1s 9s 1z 2z 3z 4z 5z 6z 7z".split(" "))
+        assertEquals(0, ShantenCalculator.calculateKokushiShanten(kokushiTenpai))
+    }
+
+    @Test
+    fun testDiscardRedFivePreservation() {
+        val hand = "0m 5m 1p 2p 3p 4p 5p 6p 7s 8s 9s 1z 1z 3m".split(" ")
+        val res = DiscardCalculator.calculateBestDiscard(hand)
+        assertNotNull(res.bestCandidate)
+        assertEquals("5m", res.bestCandidate!!.tileCode)
+    }
+
+    @Test
+    fun testDiscardTargetYaku() {
+        val tanyaoHand = "2m 3m 4m 3p 4p 5p 6s 7s 8s 5m 5m 2s 3s 9p".split(" ")
+        val tanyaoRes = DiscardCalculator.calculateBestDiscard(tanyaoHand, TargetYaku.TANYAO)
+        assertEquals("9p", tanyaoRes.bestCandidate?.tileCode)
+
+        val kokushiHand = "1m 9m 1p 9p 1s 9s 1z 2z 3z 4z 5z 6z 2m 5p".split(" ")
+        val kokushiRes = DiscardCalculator.calculateBestDiscard(kokushiHand, TargetYaku.KOKUSHI)
+        assertTrue(kokushiRes.bestCandidate?.tileCode in setOf("2m", "5p"))
+
+        // 鳴き手（11枚）で門前限定役を選ぶとおまかせへフォールバック
+        val open11 = "2m 3m 4m 5p 6p 7p 3s 4s 5s 1z 8m".split(" ")
+        val fb = DiscardCalculator.calculateBestDiscard(open11, TargetYaku.RIICHI)
+        assertTrue(fb.strategyNote.contains("おまかせで計算中"))
+    }
+
+    @Test
+    fun testRiichiBlocksCalls() {
+        val hand = "1m 2m 3m 4p 5p 6p 7s 8s 2m 2m 5z 5z 9m".split(" ")
+        val autoCalls = CallAdvisor.analyzeCalls(hand, TargetYaku.AUTO)
+        val riichiCalls = CallAdvisor.analyzeCalls(hand, TargetYaku.RIICHI)
+        assertTrue(autoCalls.ponOptions.any { it.targetIndex34 == 31 })
+        assertTrue(riichiCalls.ponOptions.isEmpty())
+        assertTrue(riichiCalls.chiOptions.isEmpty())
+    }
+
+    @Test
+    fun testAnkanRecommendation() {
+        val kanTenpai = "5z 5z 5z 5z 1m 2m 3m 4p 5p 6p 7s 8s 9s 9s".split(" ")
+        val opts = CallAdvisor.analyzeAnkan(kanTenpai)
+        assertEquals(1, opts.size)
+        assertTrue(opts.first().isRecommended)
+    }
+
+    @Test
+    fun testV10MeldSplitRules() {
+        // v10: 10+3 と 11+3 は鳴いた牌として分離する
+        assertTrue(AiRecognizer.isPlausibleMeldSplit(leftLen = 10, rightLen = 3, gap = 75f, refW = 48f))
+        assertTrue(AiRecognizer.isPlausibleMeldSplit(leftLen = 11, rightLen = 3, gap = 75f, refW = 48f))
+        // v10: 4+5 のありえない組み合わせは切り落とさない
+        assertFalse(AiRecognizer.isPlausibleMeldSplit(leftLen = 4, rightLen = 5, gap = 75f, refW = 48f))
+    }
+}
