@@ -17,7 +17,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // 署名の鍵を固定する（GitHub の Secrets にあるときだけ使う）。
+    // 毎回同じ鍵で署名すると、新しい版をアンインストールなしで上書きできる。
+    val fixedKeystore = System.getenv("SIGNING_KEYSTORE_PATH")?.takeIf { it.isNotBlank() && file(it).isFile }
+    val fixedPassword = System.getenv("SIGNING_STORE_PASSWORD")
+    signingConfigs {
+        if (fixedKeystore != null && !fixedPassword.isNullOrEmpty()) {
+            create("fixed") {
+                storeFile = file(fixedKeystore)
+                storePassword = fixedPassword
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "mahjong"
+                keyPassword = fixedPassword
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfigs.findByName("fixed")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
