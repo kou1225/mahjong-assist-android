@@ -11,6 +11,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -78,6 +79,19 @@ class OverlayManager(private val context: Context) {
         return view
     }
 
+    private fun dp(v: Int): Int = (v * context.resources.displayMetrics.density).toInt()
+
+    /** 今の画面の横幅（px、回転を反映）。 */
+    private fun screenWidth(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.maximumWindowMetrics.bounds.width()
+        } else {
+            val dm = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+            dm.widthPixels
+        }
+
     private fun ensureBannerView(): Triple<LinearLayout, TextView, TextView>? {
         if (!canDrawOverlays()) return null
         val existing = bannerLayout
@@ -101,15 +115,21 @@ class OverlayManager(private val context: Context) {
         layout.addView(title)
         layout.addView(sub)
 
+        // v18：案内はステータスバー（時計・電池）の下に、画面の中に収まるように出す。
+        // 前は画面のいちばん上から48pxの所に出していたので、ステータスバーが出ているゲームでは上が隠れて見切れていた。
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            baseOverlayFlags(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 48
+            y = dp(8)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // ステータスバー・ナビゲーションバー・切り欠きの内側に置く
+                setFitInsetsTypes(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            }
         }
         wm.addView(layout, params)
         bannerLayout = layout
@@ -144,6 +164,10 @@ class OverlayManager(private val context: Context) {
                 setStroke(if (emphasized) 8 else 4, accentColor)
             }
             layout.background = bg
+            // 長い案内は画面の横からはみ出さず、折り返して出す
+            val maxTextWidth = (screenWidth() - dp(32) - layout.paddingLeft - layout.paddingRight).coerceAtLeast(dp(120))
+            tvTitle.maxWidth = maxTextWidth
+            tvSub.maxWidth = maxTextWidth
             tvTitle.text = titleText
             tvTitle.textSize = if (emphasized) 17f else 14f
             if (subtitle.isNotBlank()) {
