@@ -244,7 +244,10 @@ object AiRecognizer {
             val diff = full - leftLen
             if (diff > 0 && diff % 3 == 0) {
                 val melds = diff / 3
-                if (rightLen in (3 * melds)..(4 * melds)) return true
+                // v17：鳴いた組ごとに横向きの1枚を読み落とすことがあるので、見える枚数は1組あたり2枚まで少なくてよい
+                // （相手の番：手牌10枚＋鳴いた牌が1〜2枚しか見えない、なども外す）
+                val minRight = if (melds == 1) 1 else 2 * melds
+                if (rightLen in minRight..(4 * melds)) return true
             }
         }
         return false
