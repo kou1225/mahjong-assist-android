@@ -590,7 +590,15 @@ class AssistForegroundService : Service() {
             val waitText = if (waits.isNotEmpty()) "待ち：$waits → 相手から出たらロン！" else "鳴かず待ちがおすすめ"
             lastDiscardRect = null; lastCallRects = emptyList()
             overlayManager.showFrames(null, emptyList())
-            if (!buttons.hasRon) {
+            if (buttons.anyDetected && !buttons.hasRon) {
+                // v19：テンパイ中にポン・チー・カンのボタンが出ても鳴かない（無視してスキップ）
+                overlayManager.showBanner(
+                    "今はスルー（テンパイ中なので鳴かない）",
+                    if (waits.isNotEmpty()) "待ち：$waits（出たらロン）" else "鳴かずに上がりを待つ",
+                    OverlayManager.COLOR_SKIP,
+                    true,
+                )
+            } else if (!buttons.hasRon) {
                 overlayManager.showBanner("テンパイ中（${if (waits.isNotEmpty()) "${waits}が出たらロン！" else "鳴かず待ち"}）", "", OverlayManager.COLOR_CHI, false)
             }
             _uiState.value = _uiState.value.copy(
@@ -736,7 +744,8 @@ class AssistForegroundService : Service() {
         val dRect = rects.getOrNull(best.handSlotIndex)
         lastDiscardRect = dRect
 
-        val allowAnkan = _uiState.value.callAssistEnabled &&
+        // v19：テンパイ中（切ればテンパイの形も含む）はカンも案内しない
+        val allowAnkan = _uiState.value.callAssistEnabled && res.currentShanten > 0 &&
             _uiState.value.targetYaku !in setOf(TargetYaku.RIICHI, TargetYaku.CHIITOI, TargetYaku.KOKUSHI)
         val ankanOk = if (allowAnkan) CallAdvisor.analyzeAnkan(codes).filter { it.isRecommended } else emptyList()
         val extraFrames = mutableListOf<OverlayFrameView.ColoredRect>()

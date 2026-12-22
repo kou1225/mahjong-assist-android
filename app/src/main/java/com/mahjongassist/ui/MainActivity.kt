@@ -61,6 +61,8 @@ class MainActivity : AppCompatActivity() {
     private var suppressSpinnerCallback = false
     private var currentSlots: MutableList<HandSlotState> = mutableListOf()
     private var slotSpinners: MutableList<Spinner> = mutableListOf()
+    /** 最後に読み取り結果から受け取った手牌。画面で直している途中の内容を、ほかの更新で消さないために使う。 */
+    private var lastStateSlots: List<HandSlotState>? = null
 
     private val captureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -264,6 +266,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnAddSlot).setOnClickListener {
+            // v19：今選んでいる牌を先に覚えてから1枠足す（足すと、ほかの枠で選び直した牌が元に戻っていた）
+            currentSlots = currentSlotsFromSpinners()
             currentSlots.add(HandSlotState(Tiles.ALL_TILES.first().code, null, edited = true))
             renderSlots()
         }
@@ -277,9 +281,25 @@ class MainActivity : AppCompatActivity() {
                 val tile = Tiles.TILE_BY_LABEL[label] ?: continue
                 updated.add(currentSlots[i].copy(code = tile.code))
             }
-            AssistForegroundService.instance?.updateSlotsAndRecalculate(updated)
+            val service = AssistForegroundService.instance
+            if (service == null) {
+                Toast.makeText(this, "先に「画面取り込みを開始」を押してください。", Toast.LENGTH_SHORT).show()
+            } else {
+                service.updateSlotsAndRecalculate(updated)
+            }
         }
     }
+
+    /** 画面の選択（直している途中の内容）を手牌のリストにする。「除外する」は空の牌として残す。 */
+    private fun currentSlotsFromSpinners(): MutableList<HandSlotState> =
+        currentSlots.mapIndexed { i, slot ->
+            val label = slotSpinners.getOrNull(i)?.selectedItem as? String
+            when {
+                label == null -> slot
+                label == Tiles.EXCLUDE_LABEL -> slot.copy(code = "", edited = true)
+                else -> Tiles.TILE_BY_LABEL[label]?.let { slot.copy(code = it.code, edited = true) } ?: slot
+            }
+        }.toMutableList()
 
     private fun requestMediaProjection() {
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -301,7 +321,10 @@ class MainActivity : AppCompatActivity() {
                 if (cbAutoScan.isChecked != state.autoScanEnabled) {
                     cbAutoScan.isChecked = state.autoScanEnabled
                 }
-                if (currentSlots != state.slots) {
+                // v19：読み取り結果が新しくなった時だけ並べ直す。
+                // 以前は見出しなどほかの表示が変わるたびに並べ直していて、手で足した枠や直した牌が消えていた。
+                if (state.slots != lastStateSlots) {
+                    lastStateSlots = state.slots
                     currentSlots = state.slots.toMutableList()
                     renderSlots()
                 }

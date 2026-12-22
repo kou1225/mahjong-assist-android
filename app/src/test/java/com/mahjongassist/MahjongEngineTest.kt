@@ -117,4 +117,24 @@ class MahjongEngineTest {
         // すき間が小さいときは分けない
         assertFalse(AiRecognizer.isPlausibleMeldSplit(leftLen = 10, rightLen = 2, gap = 40f, refW = 48f))
     }
+
+    @Test
+    fun testV19TenpaiIgnoresCalls() {
+        // テンパイ（2m・白のシャンポン待ち）。どの狙う役でも鳴きの案内は出さず、待ちは出す
+        val tenpai = "1m 2m 3m 4p 5p 6p 7s 8s 9s 2m 2m 5z 5z".split(" ")
+        for (t in TargetYaku.values()) {
+            val r = CallAdvisor.analyzeCalls(tenpai, t)
+            assertTrue("$t でポン候補が出た", r.ponOptions.isEmpty())
+            assertTrue("$t でチー候補が出た", r.chiOptions.isEmpty())
+            assertTrue("$t で待ちが出ない", r.currentShanten <= 0)
+            assertTrue(r.winningTiles.contains(1) && r.winningTiles.contains(31))
+        }
+        // 鳴いたあと（10枚）でもテンパイなら鳴かない
+        val open10 = "2m 3m 4m 5p 6p 7p 3s 3s 7z 7z".split(" ")
+        val r10 = CallAdvisor.analyzeCalls(open10, TargetYaku.TOITOI)
+        assertTrue(r10.ponOptions.isEmpty() && r10.chiOptions.isEmpty())
+        // テンパイでないときは今までどおり候補が出る
+        val notTenpai = "1m 2m 3m 4p 5p 6p 7s 8s 2m 2m 5z 5z 9m".split(" ")
+        assertTrue(CallAdvisor.analyzeCalls(notTenpai, TargetYaku.AUTO).ponOptions.isNotEmpty())
+    }
 }

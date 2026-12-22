@@ -124,7 +124,8 @@ class ScreenCaptureManager(private val context: Context) {
             buffer.rewind()
             tmp.copyPixelsFromBuffer(buffer)
             val cropped = if (paddedWidth != image.width) {
-                Bitmap.createBitmap(tmp, 0, 0, image.width, image.height)
+                // v19：切り出したら元の大きい画像はすぐ捨てる（約0.5秒ごとに画面1枚分のメモリがむだに残っていた）
+                Bitmap.createBitmap(tmp, 0, 0, image.width, image.height).also { tmp.recycle() }
             } else {
                 tmp
             }
@@ -137,6 +138,8 @@ class ScreenCaptureManager(private val context: Context) {
 
     @Synchronized
     fun stop() {
+        // v19：止めたら前回の画像も忘れる（取り込みをやり直した直前に、前の回の古い画面を読んでしまうことがあった）
+        lastCapturedBitmap = null
         virtualDisplay?.release()
         virtualDisplay = null
         imageReader?.close()

@@ -244,6 +244,19 @@ object CallAdvisor {
             targetYaku
         }
 
+        // v19：狙う役に関係なく、手牌がふつうの形でテンパイなら鳴きは案内しない（鳴きが来ても無視して上がりを待つ）。
+        // 例：狙う役をトイトイ・七対子などにしていて、その形ではテンパイでなくても、ふつうの形でテンパイなら鳴かない。
+        val generalShanten = ShantenCalculator.calculateShanten(original34, isClosed, isClosed)
+        val generalTenpai: CallAnalysis? = if (generalShanten <= 0) {
+            val waits = mutableListOf<Int>()
+            for (w in 0 until 34) {
+                if (original34[w] >= 4) continue
+                val t = original34.copyOf(); t[w]++
+                if (ShantenCalculator.calculateShanten(t, isClosed, isClosed) == -1) waits.add(w)
+            }
+            CallAnalysis(generalShanten, isClosed, emptyList(), emptyList(), winningTiles = waits)
+        } else null
+
         if (effectiveTarget in setOf(TargetYaku.RIICHI, TargetYaku.CHIITOI, TargetYaku.KOKUSHI)) {
             val shFn: (IntArray) -> Int = when (effectiveTarget) {
                 TargetYaku.CHIITOI -> { arr -> ShantenCalculator.calculateChiitoitsuShanten(arr) }
@@ -251,6 +264,7 @@ object CallAdvisor {
                 else -> { arr -> ShantenCalculator.calculateShanten(arr, true, true) }
             }
             val currentShanten = shFn(original34)
+            if (currentShanten > 0 && generalTenpai != null) return generalTenpai
             val waits = mutableListOf<Int>()
             if (currentShanten <= 0) {
                 for (w in 0 until 34) {
@@ -268,6 +282,8 @@ object CallAdvisor {
             TargetYaku.TANYAO, TargetYaku.HONITSU -> ShantenCalculator.calculateShanten(original34, isClosed, false)
             else -> ShantenCalculator.calculateShanten(original34, isClosed, isClosed)
         }
+
+        if (currentShanten > 0 && generalTenpai != null) return generalTenpai
 
         if (currentShanten <= 0) {
             val waits = mutableListOf<Int>()
